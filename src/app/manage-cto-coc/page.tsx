@@ -70,6 +70,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
 import JSZip from 'jszip';
+import { resolveFormDesignations } from '@/lib/form-designations';
 
 
 interface LeaveRequest extends DocumentData {
@@ -1110,6 +1111,13 @@ function WanBalances({ wanRequests, isLoading }: { wanRequests: WanRequest[] | n
 }
 
 function WanExportTab({ wanRequests, isLoading }: { wanRequests: WanRequest[] | null, isLoading: boolean }) {
+    const firestore = useFirestore();
+    const configRef = useMemoFirebase(() => doc(firestore, 'app-settings', 'wan-config'), [firestore]);
+    const { data: config } = useDoc<DocumentData>(configRef);
+    const wanDesignations = useMemo(
+        () => resolveFormDesignations(config?.formDesignations).wan,
+        [config?.formDesignations]
+    );
     const [searchTerm, setSearchTerm] = useState('');
     const [selectedWans, setSelectedWans] = useState<string[]>([]);
     const [isExporting, setIsExporting] = useState(false);
@@ -1286,7 +1294,7 @@ function WanExportTab({ wanRequests, isLoading }: { wanRequests: WanRequest[] | 
                     if (!wan) return null;
                     return (
                         <div key={wan.id} id={`wan-form-to-export-${wan.id}`} style={{ width: '800px', background: 'white', padding: '20px' }}>
-                             <WanPrintForm wanId={wan.id} />
+                             <WanPrintForm wanId={wan.id} designations={wanDesignations} />
                         </div>
                     )
                 })}

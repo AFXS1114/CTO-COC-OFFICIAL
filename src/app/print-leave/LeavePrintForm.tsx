@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
-import { useFirestore } from '@/firebase';
+import { useDoc, useFirestore, useMemoFirebase } from '@/firebase';
 import { doc, getDoc, getDocs, collection, query, where, DocumentData } from 'firebase/firestore';
 import { format, isValid } from 'date-fns';
 import { Loader2 } from 'lucide-react';
+import { resolveFormDesignations } from '@/lib/form-designations';
 
 interface LeaveRequest extends DocumentData {
     id: string;
@@ -49,6 +50,12 @@ const formatDateRange = (dates: { from: string; to?: string } | string[] | strin
 
 export default function LeavePrintForm({ leaveId }: { leaveId: string }) {
     const firestore = useFirestore();
+    const configRef = useMemoFirebase(() => doc(firestore, 'app-settings', 'wan-config'), [firestore]);
+    const { data: config } = useDoc<DocumentData>(configRef);
+    const leaveDesignations = useMemo(
+        () => resolveFormDesignations(config?.formDesignations).ctoLeave,
+        [config?.formDesignations]
+    );
     const [leaveData, setLeaveData] = useState<LeaveRequest | null>(null);
     const [wanDetails, setWanDetails] = useState<{ totalEarned: number, balance: number }>({ totalEarned: 0, balance: 0 });
     const [isLoading, setIsLoading] = useState(true);
@@ -268,8 +275,8 @@ export default function LeavePrintForm({ leaveId }: { leaveId: string }) {
                                 </tbody>
                             </table>
                             <div style={{textAlign: 'center', marginTop: '15px'}}>
-                                <p style={{fontWeight: 'bold', textTransform: 'uppercase', borderBottom: '1px solid black', width: '200px', margin: '0 auto', fontSize: '11px'}}>ATTY. CHERRY ANN S. DE LA ROSA</p>
-                                <p style={{fontSize: '10px'}}>HRMO II</p>
+                                <p style={{fontWeight: 'bold', textTransform: 'uppercase', borderBottom: '1px solid black', minWidth: '200px', display: 'inline-block', padding: '0 8px', margin: '0 auto', fontSize: '11px'}}>{leaveDesignations.certifyingOfficer.name}</p>
+                                <p style={{fontSize: '10px'}}>{leaveDesignations.certifyingOfficer.designation}</p>
                                 <p style={{fontSize: '10px'}}>Admin./Personnel Officer</p>
                             </div>
                         </td>
@@ -280,8 +287,8 @@ export default function LeavePrintForm({ leaveId }: { leaveId: string }) {
                                 <span style={{display: 'inline-block', width: '10px', height: '10px', border: '1px solid black', marginRight: '4px'}}></span>For disapproval due to ______________
                             </div>
                             <div style={{textAlign: 'center', marginTop: '68px'}}>
-                                <p style={{fontWeight: 'bold', textTransform: 'uppercase', borderBottom: '1px solid black', width: '180px', margin: '0 auto', fontSize: '11px'}}>ROMMEL G. DREU</p>
-                                <p style={{fontSize: '10px'}}>Engineer III</p>
+                                <p style={{fontWeight: 'bold', textTransform: 'uppercase', borderBottom: '1px solid black', minWidth: '180px', display: 'inline-block', padding: '0 8px', margin: '0 auto', fontSize: '11px'}}>{leaveDesignations.recommendingOfficer.name}</p>
+                                <p style={{fontSize: '10px'}}>{leaveDesignations.recommendingOfficer.designation}</p>
                                 <p style={{fontSize: '10px'}}>Authorized Recommending Officer</p>
                             </div>
                         </td>
@@ -301,8 +308,8 @@ export default function LeavePrintForm({ leaveId }: { leaveId: string }) {
                                 </div>
                             </div>
                             <div style={{marginTop: '20px'}}>
-                                <p style={{fontWeight: 'bold', textTransform: 'uppercase', borderBottom: '1px solid black', width: '220px', margin: '0 auto', fontSize: '11px'}}>FRANCISCO ROMEO G. ESCANDOR JR.</p>
-                                <p style={{fontSize: '10px'}}>OIC/Port Manager, BFPC/CFP</p>
+                                <p style={{fontWeight: 'bold', textTransform: 'uppercase', borderBottom: '1px solid black', minWidth: '220px', display: 'inline-block', padding: '0 8px', margin: '0 auto', fontSize: '11px'}}>{leaveDesignations.approvingOfficer.name}</p>
+                                <p style={{fontSize: '10px'}}>{leaveDesignations.approvingOfficer.designation}</p>
                                 <p style={{fontSize: '10px'}}>Authorized Approving Officer</p>
                             </div>
                         </td>

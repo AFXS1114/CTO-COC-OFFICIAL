@@ -1,12 +1,16 @@
 
 'use client';
 
+import { useMemo } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { ArrowLeft } from 'lucide-react';
 import { format } from 'date-fns';
+import { doc, DocumentData } from 'firebase/firestore';
+import { useDoc, useFirestore, useMemoFirebase } from '@/firebase';
+import { resolveFormDesignations, type FormDesignations } from '@/lib/form-designations';
 
 // --- Mock Data for Templates ---
 
@@ -72,7 +76,7 @@ const formatDateRange = (dates: { from: string; to?: string } | string[] | strin
 
 // --- Template Components ---
 
-const LeaveFormTemplate = () => {
+const LeaveFormTemplate = ({ designations }: { designations: FormDesignations['ctoLeave'] }) => {
     const lessThisApplicationHours = mockLeaveData.daysApplied * 8;
     return (
         <div style={{ padding: '10px 25px', fontFamily: '"Times New Roman", Times, serif', color: '#000', fontSize: '13px', border: '1px solid #ccc' }}>
@@ -203,8 +207,8 @@ const LeaveFormTemplate = () => {
                                 </tbody>
                             </table>
                             <div style={{textAlign: 'center', marginTop: '15px'}}>
-                                <p style={{fontWeight: 'bold', textTransform: 'uppercase', borderBottom: '1px solid black', width: '180px', margin: '0 auto', fontSize: '11px'}}>CHERRY ANN S. DE LA ROSA</p>
-                                <p style={{fontSize: '10px'}}>HRMO II</p>
+                                <p style={{fontWeight: 'bold', textTransform: 'uppercase', borderBottom: '1px solid black', minWidth: '180px', display: 'inline-block', padding: '0 8px', margin: '0 auto', fontSize: '11px'}}>{designations.certifyingOfficer.name}</p>
+                                <p style={{fontSize: '10px'}}>{designations.certifyingOfficer.designation}</p>
                                 <p style={{fontSize: '10px'}}>Admin./Personnel Officer</p>
                             </div>
                         </td>
@@ -215,8 +219,8 @@ const LeaveFormTemplate = () => {
                                 <span style={{display: 'inline-block', width: '10px', height: '10px', border: '1px solid black', marginRight: '4px'}}></span>For disapproval due to ______________
                             </div>
                             <div style={{textAlign: 'center', marginTop: '68px'}}>
-                                <p style={{fontWeight: 'bold', textTransform: 'uppercase', borderBottom: '1px solid black', width: '180px', margin: '0 auto', fontSize: '11px'}}>ROMMEL G. DREU</p>
-                                <p style={{fontSize: '10px'}}>Engineer III</p>
+                                <p style={{fontWeight: 'bold', textTransform: 'uppercase', borderBottom: '1px solid black', minWidth: '180px', display: 'inline-block', padding: '0 8px', margin: '0 auto', fontSize: '11px'}}>{designations.recommendingOfficer.name}</p>
+                                <p style={{fontSize: '10px'}}>{designations.recommendingOfficer.designation}</p>
                                 <p style={{fontSize: '10px'}}>Authorized Recommending Officer</p>
                             </div>
                         </td>
@@ -236,8 +240,8 @@ const LeaveFormTemplate = () => {
                                 </div>
                             </div>
                             <div style={{marginTop: '20px'}}>
-                                <p style={{fontWeight: 'bold', textTransform: 'uppercase', borderBottom: '1px solid black', width: '220px', margin: '0 auto', fontSize: '11px'}}>FRANCISCO ROMEO G. ESCANDOR JR.</p>
-                                <p style={{fontSize: '10px'}}>OIC/Port Manager, BFPC/CFP</p>
+                                <p style={{fontWeight: 'bold', textTransform: 'uppercase', borderBottom: '1px solid black', minWidth: '220px', display: 'inline-block', padding: '0 8px', margin: '0 auto', fontSize: '11px'}}>{designations.approvingOfficer.name}</p>
+                                <p style={{fontSize: '10px'}}>{designations.approvingOfficer.designation}</p>
                                 <p style={{fontSize: '10px'}}>Authorized Approving Officer</p>
                             </div>
                         </td>
@@ -248,10 +252,11 @@ const LeaveFormTemplate = () => {
     );
 };
 
-const WanFormTemplate = () => {
-    const recommendingApprovalName = 'ENGR. ROMMEL G. DREU';
-    const approverName = 'FRANCISCO ROMEO G. ESCANDOR JR.';
-    const approverPosition = 'Unit Head/DM/PM';
+const WanFormTemplate = ({ designations }: { designations: FormDesignations['wan'] }) => {
+    const recommendingApprovalName = designations.recommendingOfficer.name;
+    const recommendingApprovalDesignation = designations.recommendingOfficer.designation;
+    const approverName = designations.approvingOfficer.name;
+    const approverPosition = designations.approvingOfficer.designation;
 
     const formatInclusiveTime = (times: {from: string, to: string}[]) => {
         if (!times || times.length === 0) return 'N/A';
@@ -297,7 +302,7 @@ const WanFormTemplate = () => {
                 </div>
                 <div className="mb-2"><p className="font-bold text-xs">Supervisor's Certification:</p><p className="text-xs italic mt-1">I certifiy that the work assignment is very urgent and it is necessary for the above-named employee to accomplish/complete the same beyond his/her regular reporting schedule due to the extingency of the service.</p></div>
                 <div className="grid grid-cols-2 gap-4 mt-4">
-                    <div className="text-center"><p className="font-bold text-xs uppercase">{recommendingApprovalName}</p><p className="border-t border-black mt-1 pt-0.5 text-xs">Signature over Printed Name</p></div>
+                    <div className="text-center"><p className="font-bold text-xs uppercase">{recommendingApprovalName}</p><p className="border-t border-black mt-1 pt-0.5 text-xs">{recommendingApprovalDesignation}</p></div>
                     <div className="text-center"><p className="font-bold text-xs">&nbsp;</p><p className="border-t border-black mt-1 pt-0.5 text-xs">Date</p></div>
                 </div>
                 <div className="mt-4"><p className="font-bold text-xs">Approved:</p></div>
@@ -335,7 +340,7 @@ const WanFormTemplate = () => {
                 </div>
                 <div className="mb-2"><p className="font-bold text-xs">Supervisor's Certification:</p><p className="text-xs italic mt-1">I certifiy that the work assignment is very urgent and it is necessary for the above-named employee to accomplish/complete the same beyond his/her regular reporting schedule due to the extingency of the service.</p></div>
                 <div className="grid grid-cols-2 gap-4 mt-4">
-                    <div className="text-center"><p className="font-bold text-xs uppercase">{recommendingApprovalName}</p><p className="border-t border-black mt-1 pt-0.5 text-xs">Signature over Printed Name</p></div>
+                    <div className="text-center"><p className="font-bold text-xs uppercase">{recommendingApprovalName}</p><p className="border-t border-black mt-1 pt-0.5 text-xs">{recommendingApprovalDesignation}</p></div>
                     <div className="text-center"><p className="font-bold text-xs">&nbsp;</p><p className="border-t border-black mt-1 pt-0.5 text-xs">Date</p></div>
                 </div>
                 <div className="mt-4"><p className="font-bold text-xs">Approved:</p></div>
@@ -350,6 +355,14 @@ const WanFormTemplate = () => {
 
 
 export default function FormsPage() {
+  const firestore = useFirestore();
+  const configRef = useMemoFirebase(() => doc(firestore, 'app-settings', 'wan-config'), [firestore]);
+  const { data: config } = useDoc<DocumentData>(configRef);
+  const designations = useMemo(
+    () => resolveFormDesignations(config?.formDesignations),
+    [config?.formDesignations]
+  );
+
   return (
     <div className="flex min-h-screen w-full flex-col items-center p-4 antialiased">
       <main className="w-full max-w-4xl space-y-8">
@@ -365,7 +378,7 @@ export default function FormsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="overflow-x-auto">
-            <LeaveFormTemplate />
+            <LeaveFormTemplate designations={designations.ctoLeave} />
           </CardContent>
         </Card>
         
@@ -377,7 +390,7 @@ export default function FormsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="overflow-x-auto">
-            <WanFormTemplate />
+            <WanFormTemplate designations={designations.wan} />
           </CardContent>
         </Card>
 

@@ -273,6 +273,63 @@
         "priorMonthWanOnly": {
           "type": "boolean",
           "description": "If true, only WANs from previous months can be used for leave. If false, any WAN earned on or before the leave date can be used."
+        },
+        "formDesignations": {
+          "type": "object",
+          "description": "Configurable signatory names and designations applied to CTO/Leave and WAN printable forms.",
+          "properties": {
+            "ctoLeave": {
+              "type": "object",
+              "properties": {
+                "certifyingOfficer": {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string", "maxLength": 120 },
+                    "designation": { "type": "string", "maxLength": 150 },
+                    "form": { "type": "string" }
+                  }
+                },
+                "recommendingOfficer": {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string", "maxLength": 120 },
+                    "designation": { "type": "string", "maxLength": 150 },
+                    "form": { "type": "string" }
+                  }
+                },
+                "approvingOfficer": {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string", "maxLength": 120 },
+                    "designation": { "type": "string", "maxLength": 150 },
+                    "form": { "type": "string" }
+                  }
+                }
+              }
+            },
+            "wan": {
+              "type": "object",
+              "properties": {
+                "recommendingOfficer": {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string", "maxLength": 120 },
+                    "designation": { "type": "string", "maxLength": 150 },
+                    "form": { "type": "string" }
+                  }
+                },
+                "approvingOfficer": {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string", "maxLength": 120 },
+                    "designation": { "type": "string", "maxLength": 150 },
+                    "form": { "type": "string" }
+                  }
+                }
+              }
+            },
+            "updatedAt": { "type": "string", "format": "date-time" }
+          }
         }
       }
     }

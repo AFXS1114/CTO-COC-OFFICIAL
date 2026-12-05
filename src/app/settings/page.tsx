@@ -25,6 +25,8 @@ import {
   HeartPulse,
   RefreshCcw,
   AlertTriangle,
+  FileSignature,
+  RotateCcw,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useFirestore, useCollection, useMemoFirebase, useDoc } from '@/firebase';
@@ -89,6 +91,16 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
+import { Separator } from '@/components/ui/separator';
+import {
+  DEFAULT_FORM_DESIGNATIONS,
+  FORM_OPTIONS,
+  ROLE_OPTIONS_BY_FORM,
+  resolveFormDesignations,
+  type FormDesignations,
+  type SignatoryRole,
+  type TargetForm,
+} from '@/lib/form-designations';
 
 interface Employee extends DocumentData {
   id: string;
@@ -229,6 +241,454 @@ function WanConfigForm() {
         </Button>
       </form>
     </Form>
+  );
+}
+
+const formDesignationSchema = z.object({
+  targetForm: z.enum(['cto-leave', 'wan', 'both']),
+  role: z.enum(['certifyingOfficer', 'recommendingOfficer', 'approvingOfficer']),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Name is required.')
+    .max(120, 'Name must be 120 characters or fewer.'),
+  designation: z
+    .string()
+    .trim()
+    .min(1, 'Designation is required.')
+    .max(150, 'Designation must be 150 characters or fewer.'),
+});
+
+type FormDesignationValues = z.infer<typeof formDesignationSchema>;
+
+function FormDesignationsManager() {
+  const { toast } = useToast();
+  const firestore = useFirestore();
+  const configRef = useMemoFirebase(() => doc(firestore, 'app-settings', 'wan-config'), [firestore]);
+  const { data: config, isLoading } = useDoc<any>(configRef);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
+
+  const currentDesignations = useMemo(
+    () => resolveFormDesignations(config?.formDesignations),
+    [config?.formDesignations]
+  );
+
+  const form = useForm<FormDesignationValues>({
+    resolver: zodResolver(formDesignationSchema),
+    defaultValues: {
+      targetForm: 'cto-leave',
+      role: 'certifyingOfficer',
+      name: DEFAULT_FORM_DESIGNATIONS.ctoLeave.certifyingOfficer.name,
+      designation: DEFAULT_FORM_DESIGNATIONS.ctoLeave.certifyingOfficer.designation,
+    },
+  });
+
+  const selectedForm = form.watch('targetForm');
+  const selectedRole = form.watch('role');
+  const availableRoles = ROLE_OPTIONS_BY_FORM[selectedForm];
+
+  const getEntryForSelection = (
+    designations: FormDesignations,
+    targetForm: TargetForm,
+    role: SignatoryRole
+  ) => {
+    if (targetForm === 'wan') {
+      return role === 'approvingOfficer'
+        ? designations.wan.approvingOfficer
+        : designations.wan.recommendingOfficer;
+    }
+    if (role === 'certifyingOfficer') {
+      return designations.ctoLeave.certifyingOfficer;
+    }
+    if (role === 'approvingOfficer') {
+      return designations.ctoLeave.approvingOfficer;
+    }
+    return designations.ctoLeave.recommendingOfficer;
+  };
+
+  useEffect(() => {
+    const validRoles = ROLE_OPTIONS_BY_FORM[selectedForm].map((r) => r.value);
+    const nextRole: SignatoryRole = validRoles.includes(selectedRole)
+      ? selectedRole
+      : validRoles[0];
+
+    if (nextRole !== selectedRole) {
+      form.setValue('role', nextRole);
+      return;
+    }
+
+    const entry = getEntryForSelection(currentDesignations, selectedForm, nextRole);
+    form.setValue('name', entry.name);
+    form.setValue('designation', entry.designation);
+  }, [selectedForm, selectedRole, currentDesignations, form]);
+
+  const handleSelectRowForEdit = (targetForm: 'cto-leave' | 'wan', role: SignatoryRole) => {
+    const entry = getEntryForSelection(currentDesignations, targetForm, role);
+    form.reset({
+      targetForm,
+      role,
+      name: entry.name,
+      designation: entry.designation,
+    });
+  };
+
+  const onSubmit = async (data: FormDesignationValues) => {
+    setIsSaving(true);
+    try {
+      const updated: FormDesignations = {
+        ctoLeave: {
+          certifyingOfficer: { ...currentDesignations.ctoLeave.certifyingOfficer },
+          recommendingOfficer: { ...currentDesignations.ctoLeave.recommendingOfficer },
+          approvingOfficer: { ...currentDesignations.ctoLeave.approvingOfficer },
+        },
+        wan: {
+          recommendingOfficer: { ...currentDesignations.wan.recommendingOfficer },
+          approvingOfficer: { ...currentDesignations.wan.approvingOfficer },
+        },
+        updatedAt: new Date().toISOString(),
+      };
+
+      const cleanName = data.name.trim();
+      const cleanDesignation = data.designation.trim();
+
+      if (data.targetForm === 'cto-leave' || data.targetForm === 'both') {
+        if (data.role === 'certifyingOfficer' && data.targetForm === 'cto-leave') {
+          updated.ctoLeave.certifyingOfficer = {
+            name: cleanName,
+            designation: cleanDesignation,
+            form: 'CTO / Leave Form',
+          };
+        } else if (data.role === 'recommendingOfficer') {
+          updated.ctoLeave.recommendingOfficer = {
+            name: cleanName,
+            designation: cleanDesignation,
+            form: data.targetForm === 'both' ? 'Both CTO / Leave & WAN Forms' : 'CTO / Leave Form',
+          };
+        } else if (data.role === 'approvingOfficer') {
+          updated.ctoLeave.approvingOfficer = {
+            name: cleanName,
+            designation: cleanDesignation,
+            form: data.targetForm === 'both' ? 'Both CTO / Leave & WAN Forms' : 'CTO / Leave Form',
+          };
+        }
+      }
+
+      if (data.targetForm === 'wan' || data.targetForm === 'both') {
+        if (data.role === 'recommendingOfficer') {
+          updated.wan.recommendingOfficer = {
+            name: cleanName,
+            designation: cleanDesignation,
+            form: data.targetForm === 'both' ? 'Both CTO / Leave & WAN Forms' : 'WAN Form',
+          };
+        } else if (data.role === 'approvingOfficer') {
+          updated.wan.approvingOfficer = {
+            name: cleanName,
+            designation: cleanDesignation,
+            form: data.targetForm === 'both' ? 'Both CTO / Leave & WAN Forms' : 'WAN Form',
+          };
+        }
+      }
+
+      await setDoc(configRef, { formDesignations: updated }, { merge: true });
+
+      const formLabel =
+        FORM_OPTIONS.find((opt) => opt.value === data.targetForm)?.label ?? data.targetForm;
+      toast({
+        title: 'Designation Saved',
+        description: `Updated signatory for ${formLabel}.`,
+      });
+    } catch (error) {
+      console.error('Error saving form designation:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Save Failed',
+        description: 'Could not save form designation to Firestore.',
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleResetDefaults = async () => {
+    setIsResetting(true);
+    try {
+      await setDoc(
+        configRef,
+        {
+          formDesignations: {
+            ...DEFAULT_FORM_DESIGNATIONS,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+        { merge: true }
+      );
+      toast({
+        title: 'Defaults Restored',
+        description: 'CTO/Leave and WAN form designations have been reset to default values.',
+      });
+    } catch (error) {
+      console.error('Error resetting form designations:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Reset Failed',
+        description: 'Could not restore default form designations.',
+      });
+    } finally {
+      setIsResetting(false);
+    }
+  };
+
+  if (isLoading) return <Skeleton className="h-64 w-full" />;
+
+  const summaryRows: {
+    key: string;
+    targetForm: 'cto-leave' | 'wan';
+    formBadge: string;
+    role: SignatoryRole;
+    roleLabel: string;
+    name: string;
+    designation: string;
+  }[] = [
+    {
+      key: 'cto-cert',
+      targetForm: 'cto-leave',
+      formBadge: 'CTO / Leave',
+      role: 'certifyingOfficer',
+      roleLabel: '7(a) Certifying Officer',
+      name: currentDesignations.ctoLeave.certifyingOfficer.name,
+      designation: currentDesignations.ctoLeave.certifyingOfficer.designation,
+    },
+    {
+      key: 'cto-rec',
+      targetForm: 'cto-leave',
+      formBadge: 'CTO / Leave',
+      role: 'recommendingOfficer',
+      roleLabel: '7(b) Recommending Officer',
+      name: currentDesignations.ctoLeave.recommendingOfficer.name,
+      designation: currentDesignations.ctoLeave.recommendingOfficer.designation,
+    },
+    {
+      key: 'cto-app',
+      targetForm: 'cto-leave',
+      formBadge: 'CTO / Leave',
+      role: 'approvingOfficer',
+      roleLabel: '7(c) Approving Officer',
+      name: currentDesignations.ctoLeave.approvingOfficer.name,
+      designation: currentDesignations.ctoLeave.approvingOfficer.designation,
+    },
+    {
+      key: 'wan-rec',
+      targetForm: 'wan',
+      formBadge: 'WAN Form',
+      role: 'recommendingOfficer',
+      roleLabel: "Supervisor's Certification",
+      name: currentDesignations.wan.recommendingOfficer.name,
+      designation: currentDesignations.wan.recommendingOfficer.designation,
+    },
+    {
+      key: 'wan-app',
+      targetForm: 'wan',
+      formBadge: 'WAN Form',
+      role: 'approvingOfficer',
+      roleLabel: 'Approved By',
+      name: currentDesignations.wan.approvingOfficer.name,
+      designation: currentDesignations.wan.approvingOfficer.designation,
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h3 className="text-xl font-semibold tracking-tight font-headline flex items-center gap-2">
+            <FileSignature className="h-5 w-5 text-primary" />
+            Form Signatories &amp; Designations
+          </h3>
+          <p className="text-sm text-muted-foreground mt-1">
+            Change the signatory name and designation printed on CTO/Leave and WAN forms.
+          </p>
+        </div>
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button variant="outline" size="sm" disabled={isResetting}>
+              {isResetting ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <RotateCcw className="mr-2 h-4 w-4" />
+              )}
+              Reset Defaults
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Reset form designations?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This will restore the default signatory names and designations for both the CTO/Leave and WAN forms.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction onClick={handleResetDefaults}>Restore Defaults</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+
+      <div className="p-5 border rounded-lg bg-muted/20">
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <FormField
+                control={form.control}
+                name="targetForm"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Form to Take Effect</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value}>
+                      <FormControl>
+                        <SelectTrigger className="bg-background">
+                          <SelectValue placeholder="Select form" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {FORM_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="role"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Signatory Role</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value}>
+                      <FormControl>
+                        <SelectTrigger className="bg-background">
+                          <SelectValue placeholder="Select signatory role" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {availableRoles.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <FormField
+                control={form.control}
+                name="name"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Name</FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="e.g., ATTY. CHERRY ANN S. DE LA ROSA"
+                        className="bg-background"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>Printed in uppercase on the form.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="designation"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Designation</FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="e.g., HRMO II / OIC Port Manager"
+                        className="bg-background"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>Title or label shown directly under the name.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            <div className="pt-2">
+              <Button type="submit" disabled={isSaving} className="w-full sm:w-auto">
+                {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Save Designation
+              </Button>
+            </div>
+          </form>
+        </Form>
+      </div>
+
+      <div className="space-y-2">
+        <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
+          Active Saved Designations
+        </h4>
+        <div className="rounded-md border overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Form</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Name</TableHead>
+                <TableHead>Designation</TableHead>
+                <TableHead className="text-right">Action</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {summaryRows.map((row) => {
+                const isSelected =
+                  (selectedForm === row.targetForm || selectedForm === 'both') &&
+                  selectedRole === row.role;
+                return (
+                  <TableRow key={row.key} className={isSelected ? 'bg-primary/5' : undefined}>
+                    <TableCell>
+                      <Badge variant={row.targetForm === 'cto-leave' ? 'default' : 'secondary'}>
+                        {row.formBadge}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-sm">{row.roleLabel}</TableCell>
+                    <TableCell className="font-medium uppercase text-sm">{row.name}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{row.designation}</TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleSelectRowForEdit(row.targetForm, row.role)}
+                      >
+                        <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                        Edit
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -745,9 +1205,13 @@ export default function SettingsPage() {
                   <EmployeesTable />
                 </TabsContent>
                 <TabsContent value="app-config">
-                  <div className="mt-6">
-                    <h3 className="text-xl font-semibold tracking-tight font-headline mb-4">System Rules & Limits</h3>
-                    <WanConfigForm />
+                  <div className="mt-6 space-y-8">
+                    <div>
+                      <h3 className="text-xl font-semibold tracking-tight font-headline mb-4">System Rules &amp; Limits</h3>
+                      <WanConfigForm />
+                    </div>
+                    <Separator />
+                    <FormDesignationsManager />
                   </div>
                 </TabsContent>
                 <TabsContent value="wellness">

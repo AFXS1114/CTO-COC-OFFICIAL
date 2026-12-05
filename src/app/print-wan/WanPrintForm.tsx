@@ -1,11 +1,12 @@
 
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { useFirestore } from '@/firebase';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useDoc, useFirestore, useMemoFirebase } from '@/firebase';
 import { doc, getDoc, DocumentData } from 'firebase/firestore';
 import { format } from 'date-fns';
 import { Loader2 } from 'lucide-react';
+import { resolveFormDesignations, type FormDesignations } from '@/lib/form-designations';
 
 interface WanRequest extends DocumentData {
     id: string;
@@ -17,10 +18,17 @@ interface WanRequest extends DocumentData {
     totalHours: number;
 }
 
-const SingleWanCopy = ({ wanData }: { wanData: WanRequest }) => {
-    const [recommendingApprovalName] = useState('ENGR. ROMMEL G. DREU');
-    const [approverName] = useState('FRANCISCO ROMEO G. ESCANDOR JR.');
-    const [approverPosition] = useState('Unit Head/DM/PM');
+const SingleWanCopy = ({
+    wanData,
+    designations,
+}: {
+    wanData: WanRequest;
+    designations: FormDesignations['wan'];
+}) => {
+    const recommendingApprovalName = designations.recommendingOfficer.name;
+    const recommendingApprovalDesignation = designations.recommendingOfficer.designation;
+    const approverName = designations.approvingOfficer.name;
+    const approverPosition = designations.approvingOfficer.designation;
 
     const formatInclusiveTime = (times: {from: string, to: string}[]) => {
         if (!times || times.length === 0) return 'N/A';
@@ -89,7 +97,7 @@ const SingleWanCopy = ({ wanData }: { wanData: WanRequest }) => {
             <div className="grid grid-cols-2 gap-4 mt-4">
                 <div className="text-center">
                     <p className="font-bold text-xs uppercase">{recommendingApprovalName}</p>
-                    <p className="border-t border-black mt-1 pt-0.5 text-xs">Signature over Printed Name</p>
+                    <p className="border-t border-black mt-1 pt-0.5 text-xs">{recommendingApprovalDesignation}</p>
                 </div>
                 <div className="text-center">
                      <p className="font-bold text-xs">&nbsp;</p>
@@ -116,8 +124,23 @@ const SingleWanCopy = ({ wanData }: { wanData: WanRequest }) => {
 }
 
 
-export default function WanPrintForm({ wanId }: { wanId: string }) {
+export default function WanPrintForm({
+    wanId,
+    designations,
+}: {
+    wanId: string;
+    designations?: FormDesignations['wan'];
+}) {
     const firestore = useFirestore();
+    const configRef = useMemoFirebase(
+        () => (designations ? null : doc(firestore, 'app-settings', 'wan-config')),
+        [firestore, designations]
+    );
+    const { data: config } = useDoc<DocumentData>(configRef);
+    const resolvedWanDesignations = useMemo(
+        () => designations ?? resolveFormDesignations(config?.formDesignations).wan,
+        [designations, config?.formDesignations]
+    );
     const [wanData, setWanData] = useState<WanRequest | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -177,9 +200,9 @@ export default function WanPrintForm({ wanId }: { wanId: string }) {
 
     return (
         <div>
-            <SingleWanCopy wanData={wanData} />
+            <SingleWanCopy wanData={wanData} designations={resolvedWanDesignations} />
             <div className="border-b-2 border-dashed border-black my-2"></div>
-            <SingleWanCopy wanData={wanData} />
+            <SingleWanCopy wanData={wanData} designations={resolvedWanDesignations} />
         </div>
     );
 }
