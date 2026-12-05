@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronsUpDown,
+  Info as InfoIcon,
 } from 'lucide-react';
 import React, { useState, useEffect, useMemo, Suspense } from 'react';
 import { useForm } from 'react-hook-form';
@@ -580,10 +581,33 @@ function LeaveForm({ employee, onBack, onFormSubmit }: { employee: Employee, onB
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Inclusive Date(s)</FormLabel>
-                  <p className="text-xs text-muted-foreground">
-                    Tap a date to mark it <strong>½ day</strong>, then again for a <strong>full day</strong>.
-                    Tap it a third time to clear. Consecutive days display as a range.
-                  </p>
+                  <div className="flex items-start gap-2 rounded-lg border-2 border-primary/40 bg-primary/10 p-3 leave-cto-hint">
+                    <InfoIcon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <p className="text-sm font-medium leading-snug">
+                      Tap a date to mark it <strong>½ day</strong>, tap again for a{' '}
+                      <strong>full day</strong>, tap a third time to clear.
+                      Consecutive days will display as a range.
+                    </p>
+                  </div>
+                  <style>{`
+                    @keyframes leave-cto-fade-blink {
+                      0%, 100% {
+                        opacity: 1;
+                        border-color: hsl(var(--primary) / 0.9);
+                      }
+                      50% {
+                        opacity: 0.35;
+                        border-color: hsl(45 90% 55% / 0.6);
+                      }
+                    }
+                    .leave-cto-hint {
+                      border-color: hsl(var(--primary) / 0.4);
+                      animation: leave-cto-fade-blink 1.6s ease-in-out infinite;
+                    }
+                    @media (prefers-reduced-motion: reduce) {
+                      .leave-cto-hint { animation: none; }
+                    }
+                  `}</style>
                   <div className="mt-3">
                     <ClickableCalendar
                       selection={calendarSelection}
