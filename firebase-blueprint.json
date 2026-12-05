@@ -1,0 +1,485 @@
+{
+  "entities": {
+    "LeaveRequest": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "LeaveRequest",
+      "type": "object",
+      "description": "Represents a leave request submitted through the application.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the leave request."
+        },
+        "requestType": {
+          "type": "string",
+          "description": "Type of request: 'Leave', 'CTO', 'Wellness', or 'WFH'."
+        },
+        "submittedDate": {
+          "type": "string",
+          "description": "Date the leave request was submitted.",
+          "format": "date-time"
+        },
+        "startDate": {
+          "type": "string",
+          "description": "Start date of the leave period.",
+          "format": "date"
+        },
+        "endDate": {
+          "type": "string",
+          "description": "End date of the leave period.",
+          "format": "date"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Reason for the leave request."
+        },
+        "status": {
+          "type": "string",
+          "description": "Status of the leave request (e.g., 'Pending', 'Approved', 'Rejected')."
+        },
+        "remarks": {
+          "type": "string",
+          "description": "Remarks from an admin for cancelling a request."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Reference to User. (Relationship: User 1:N LeaveRequest)"
+        },
+        "attachedWanCodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "An array of WAN codes attached to this leave request upon approval."
+        }
+      },
+      "required": [
+        "id",
+        "requestType",
+        "submittedDate",
+        "startDate",
+        "endDate",
+        "reason",
+        "status",
+        "userId"
+      ]
+    },
+    "WANCOCRequest": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "WANCOCRequest",
+      "type": "object",
+      "description": "Represents a WAN/COC request submitted through the application.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the WAN/COC request."
+        },
+        "requestType": {
+          "type": "string",
+          "description": "Type of request: 'WAN' or 'COC'."
+        },
+        "submittedDate": {
+          "type": "string",
+          "description": "Date the WAN/COC request was submitted.",
+          "format": "date-time"
+        },
+        "details": {
+          "type": "string",
+          "description": "Details regarding the WAN/COC request."
+        },
+        "status": {
+          "type": "string",
+          "description": "Status of the WAN/COC request (eg., 'Pending', 'Approved', 'Rejected')."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Reference to User. (Relationship: User 1:N WANCOCRequest)"
+        }
+      },
+      "required": [
+        "id",
+        "requestType",
+        "submittedDate",
+        "details",
+        "status",
+        "userId"
+      ]
+    },
+    "WANRequest": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "WANRequest",
+      "type": "object",
+      "description": "Represents a Work Assignment Notice request.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The unique WAN code for the request."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the employee."
+        },
+        "dateOfWan": {
+          "type": "string",
+          "format": "date",
+          "description": "Date of the work assignment."
+        },
+        "unitDivision": {
+          "type": "string",
+          "description": "The unit or division of the employee."
+        },
+        "inclusiveTimes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {"type": "string"},
+              "to": {"type": "string"}
+            }
+          },
+          "description": "Array of time ranges for the work assignment."
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "value": {"type": "string"}
+            }
+          },
+          "description": "List of tasks or activities for the assignment."
+        },
+        "totalHours": {
+          "type": "number",
+          "description": "Total computed hours for the work assignment."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["available", "used", "rejected"],
+          "description": "The status of the WAN request."
+        },
+        "remarks": {
+            "type": "string",
+            "description": "Remarks for rejecting a WAN request."
+        },
+        "sourceWanId": {
+            "type": "string",
+            "description": "If this WAN was created from splitting another WAN, this is the ID of the original WAN."
+        }
+      },
+      "required": ["id", "name", "dateOfWan", "unitDivision", "inclusiveTimes", "tasks", "totalHours"]
+    },
+    "User": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "User",
+      "type": "object",
+      "description": "Represents a user of the application.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the user."
+        },
+        "username": {
+          "type": "string",
+          "description": "Username of the user."
+        },
+        "email": {
+          "type": "string",
+          "description": "Email address of the user.",
+          "format": "email"
+        }
+      },
+      "required": [
+        "id",
+        "username",
+        "email"
+      ]
+    },
+    "Employee": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Employee",
+      "type": "object",
+      "description": "Represents an employee in the system.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the employee, format ####-##."
+        },
+        "name": {
+          "type": "string",
+          "description": "Full name of the employee."
+        },
+        "employmentType": {
+          "type": "string",
+          "description": "The type of employment.",
+          "enum": ["Organic", "Job Order"]
+        },
+        "position": {
+          "type": "string",
+          "description": "Position of the employee."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "employmentType",
+        "position"
+      ]
+    },
+    "AppUser": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "AppUser",
+      "type": "object",
+      "description": "Represents an application user with credentials and a role.",
+      "properties": {
+        "employeeId": {
+          "type": "string",
+          "description": "The ID of the linked employee."
+        },
+        "password": {
+          "type": "string",
+          "description": "The user's password (should be hashed)."
+        },
+        "restrictionLevel": {
+          "type": "string",
+          "enum": [
+            "Employee",
+            "System Admin",
+            "Records Admin"
+          ],
+          "description": "The user's access level."
+        }
+      },
+      "required": [
+        "employeeId",
+        "password",
+        "restrictionLevel"
+      ]
+    },
+    "AppSettings": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "AppSettings",
+      "type": "object",
+      "description": "Global application configuration settings.",
+      "properties": {
+        "minWanHours": {
+          "type": "number",
+          "description": "Minimum hours required to file a WAN."
+        },
+        "maxWanHours": {
+          "type": "number",
+          "description": "Maximum hours allowed per WAN filing."
+        },
+        "priorMonthWanOnly": {
+          "type": "boolean",
+          "description": "If true, only WANs from previous months can be used for leave. If false, any WAN earned on or before the leave date can be used."
+        }
+      }
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "User",
+          "schema": {
+            "$ref": "#/backend/entities/User"
+          },
+          "description": "Stores user profiles.  The 'userId' parameter identifies the user document.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the user."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/leave_requests/{leaveRequestId}",
+        "definition": {
+          "entityName": "LeaveRequest",
+          "schema": {
+            "$ref": "#/backend/entities/LeaveRequest"
+          },
+          "description": "Stores leave requests for a specific user. Path-based ownership enforces that only the user can access their own leave requests. The 'userId' parameter identifies the user, and 'leaveRequestId' identifies the specific leave request.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the user."
+            },
+            {
+              "name": "leaveRequestId",
+              "description": "The unique identifier of the leave request."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/wancoc_requests/{wancocRequestId}",
+        "definition": {
+          "entityName": "WANCOCRequest",
+          "schema": {
+            "$ref": "#/backend/entities/WANCOCRequest"
+          },
+          "description": "Stores WAN/COC requests for a specific user.  Path-based ownership enforces that only the user can access their own WAN/COC requests. The 'userId' parameter identifies the user, and 'wancocRequestId' identifies the specific request.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the user."
+            },
+            {
+              "name": "wancocRequestId",
+              "description": "The unique identifier of the WAN/COC request."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/to-process-leave/{leaveRequestId}",
+        "definition": {
+          "entityName": "LeaveRequest",
+          "schema": {
+            "$ref": "#/backend/entities/LeaveRequest"
+          },
+          "description": "Stores all leave requests that are pending review. The 'leaveRequestId' parameter identifies the specific leave request.",
+          "params": [
+            {
+              "name": "leaveRequestId",
+              "description": "The unique identifier of the leave request."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/processed-cto/{leaveRequestId}",
+        "definition": {
+          "entityName": "LeaveRequest",
+          "schema": {
+            "$ref": "#/backend/entities/LeaveRequest"
+          },
+          "description": "Stores all leave requests that have been approved. The 'leaveRequestId' parameter identifies the specific leave request.",
+          "params": [
+            {
+              "name": "leaveRequestId",
+              "description": "The unique identifier of the leave request."
+            }
+          ]
+        }
+      },
+       {
+        "path": "/cancelled-cto/{leaveRequestId}",
+        "definition": {
+          "entityName": "LeaveRequest",
+          "schema": {
+            "$ref": "#/backend/entities/LeaveRequest"
+          },
+          "description": "Stores all leave requests that have been cancelled. The 'leaveRequestId' parameter identifies the specific leave request.",
+          "params": [
+            {
+              "name": "leaveRequestId",
+              "description": "The unique identifier of the leave request."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/employees/{employeeId}",
+        "definition": {
+          "entityName": "Employee",
+          "schema": {
+            "$ref": "#/backend/entities/Employee"
+          },
+          "description": "Stores employee information. The 'employeeId' parameter identifies the employee document.",
+          "params": [
+            {
+              "name": "employeeId",
+              "description": "The unique identifier for the employee."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/app-users/{appUserId}",
+        "definition": {
+          "entityName": "AppUser",
+          "schema": {
+            "$ref": "#/backend/entities/AppUser"
+          },
+          "description": "Stores application user credentials and roles. The 'appUserId' parameter identifies the user document.",
+          "params": [
+            {
+              "name": "appUserId",
+              "description": "The unique identifier for the app user."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/filed-wan/{wanId}",
+        "definition": {
+          "entityName": "WANRequest",
+          "schema": {
+            "$ref": "#/backend/entities/WANRequest"
+          },
+          "description": "Stores submitted Work Assignment Notice (WAN) requests that are available to be attached to a leave. The 'wanId' parameter identifies the specific request.",
+          "params": [
+            {
+              "name": "wanId",
+              "description": "The unique identifier of the WAN request."
+            }
+          ]
+        }
+      },
+       {
+        "path": "/used-wan/{wanId}",
+        "definition": {
+          "entityName": "WANRequest",
+          "schema": {
+            "$ref": "#/backend/entities/WANRequest"
+          },
+          "description": "Stores Work Assignment Notice (WAN) requests that have been attached to an approved leave. The 'wanId' parameter identifies the specific request.",
+          "params": [
+            {
+              "name": "wanId",
+              "description": "The unique identifier of the used WAN request."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/rejected-wan/{wanId}",
+        "definition": {
+          "entityName": "WANRequest",
+          "schema": {
+            "$ref": "#/backend/entities/WANRequest"
+          },
+          "description": "Stores Work Assignment Notice (WAN) requests that have been rejected. The 'wanId' parameter identifies the specific request.",
+          "params": [
+            {
+              "name": "wanId",
+              "description": "The unique identifier of the rejected WAN request."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/app-settings/wan-config",
+        "definition": {
+          "entityName": "AppSettings",
+          "schema": {
+            "$ref": "#/backend/entities/AppSettings"
+          },
+          "description": "Global settings for WAN hour limits."
+        }
+      }
+    ],
+    "reasoning": "The Firestore data structure is designed to store leave and WAN/COC requests, associating them with users.  The structure prioritizes path-based ownership for simplicity and security. Specifically, all `LeaveRequest` and `WANCOCRequest` documents are stored under a user-specific subcollection, enabling simple security rules based on `request.auth.uid`. This eliminates the need for complex `get()` calls in security rules, enabling Authorization Independence and supporting atomic operations.\n\nTo further enhance clarity and QAPs (Rules are not Filters), the `leave_requests` and `wancoc_requests` are stored in dedicated collections. This segregation ensures a homogeneous security posture, as all documents within each collection share the same access requirements.\n\nThe paths enforce clear ownership and enable efficient queries for a user's requests."
+  }
+}

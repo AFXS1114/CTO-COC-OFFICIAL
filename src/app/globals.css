@@ -1,0 +1,67 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+@layer base {
+  :root {
+    --background: 0 0% 100%; /* #FFFFFF */
+    --foreground: 0 0% 20%; /* #333333 */
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 20%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 0 0% 20%;
+    --primary: 104 51% 24%; /* #2F5E1E - Dark Green */
+    --primary-foreground: 0 0% 98%;
+    --secondary: 94 50% 33%; /* #4F7F2A - Medium Green */
+    --secondary-foreground: 0 0% 98%;
+    --muted: 0 0% 85%; /* #D9D9D9 - Light Gray */
+    --muted-foreground: 0 0% 40%; /* #666666 for better contrast than #9E9E9E */
+    --accent: 30 89% 55%; /* #F28C28 - Orange */
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 0 0% 85%; /* #D9D9D9 - Light Gray */
+    --input: 0 0% 85%;
+    --ring: 104 51% 24%;
+    --chart-1: 104 51% 24%;
+    --chart-2: 30 89% 55%;
+    --chart-3: 94 50% 33%;
+    --chart-4: 0 0% 62%;
+    --chart-5: 0 0% 20%;
+    --radius: 0.75rem;
+  }
+  .dark {
+    --background: 0 0% 10%;
+    --foreground: 0 0% 98%;
+    --card: 0 0% 12%;
+    --card-foreground: 0 0% 98%;
+    --popover: 0 0% 10%;
+    --popover-foreground: 0 0% 98%;
+    --primary: 94 50% 45%; /* Lighter green for dark mode */
+    --primary-foreground: 0 0% 10%;
+    --secondary: 104 51% 20%;
+    --secondary-foreground: 0 0% 98%;
+    --muted: 0 0% 20%;
+    --muted-foreground: 0 0% 65%;
+    --accent: 30 89% 55%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 0 0% 20%;
+    --input: 0 0% 20%;
+    --ring: 94 50% 45%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
