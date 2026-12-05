@@ -7,6 +7,7 @@ import { doc, getDoc, getDocs, collection, query, where, DocumentData } from 'fi
 import { format, isValid } from 'date-fns';
 import { Loader2 } from 'lucide-react';
 import { resolveFormDesignations } from '@/lib/form-designations';
+import { formatInclusiveDateStrings } from '@/lib/date-ranges';
 
 interface LeaveRequest extends DocumentData {
     id: string;
@@ -34,7 +35,7 @@ const formatDateRange = (dates: { from: string; to?: string } | string[] | strin
         return formatDateSafe(dates, 'MM/dd/yyyy');
     }
   if (Array.isArray(dates)) {
-    return dates.map(d => formatDateSafe(d, 'MM/dd/yyyy')).join(', ');
+    return formatInclusiveDateStrings(dates);
   }
   if (typeof dates === 'object' && 'from' in dates && dates.from) {
     const from = formatDateSafe(dates.from, 'MM/dd/yyyy');

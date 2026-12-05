@@ -9,10 +9,12 @@ import {
   FileText,
   Calendar as CalendarIcon,
   X,
+  ChevronLeft,
+  ChevronRight,
   ChevronsUpDown,
 } from 'lucide-react';
-import React, { useState, useEffect, Suspense } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -39,7 +41,17 @@ import {
 } from '@/components/ui/command';
 import { Calendar } from '@/components/ui/calendar';
 import { cn } from '@/lib/utils';
-import { format } from 'date-fns';
+import {
+  format,
+  startOfMonth,
+  startOfWeek,
+  addDays,
+  addMonths,
+  subMonths,
+  isSameMonth,
+  isToday,
+  isBefore,
+} from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
 import { Badge } from '@/components/ui/badge';
 import { useFirestore, useCollection, useMemoFirebase } from '@/firebase';
@@ -57,6 +69,7 @@ import { Printer, Loader2 } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import LeavePrintForm from '../print-leave/LeavePrintForm';
 import { ToastAction } from '@/components/ui/toast';
+import { formatConsecutiveRun, groupConsecutiveRuns } from '@/lib/date-ranges';
 
 interface Employee {
     id: string;
@@ -64,33 +77,168 @@ interface Employee {
     position: string;
 }
 
+type DayLength = 0.5 | 1;
+export type CalendarSelection = Record<string, DayLength>;
+
 const leaveFormSchema = z.object({
   leaveCode: z.string().optional(),
   officeAgency: z.string(),
   name: z.string().min(1, 'Name is required.'),
   dateOfFiling: z.date(),
   position: z.string(),
-  daysApplied: z.coerce.number().min(0.5, 'Minimum leave is 0.5 days.').refine(val => val % 0.5 === 0, 'Days must be in increments of 0.5.'),
-  inclusiveDates: z.union([
-    z.object({ from: z.date(), to: z.date().optional() }),
-    z.array(z.date()),
-    z.date(),
-  ]).optional(),
-}).refine(data => {
-    if (data.daysApplied === 0.5 || data.daysApplied === 1) {
-        return data.inclusiveDates instanceof Date;
-    }
-    if (data.daysApplied > 1) {
-        return Array.isArray(data.inclusiveDates) && data.inclusiveDates.length > 0;
-    }
-    return false;
-}, {
-    message: 'Please select the inclusive date(s).',
-    path: ['inclusiveDates'],
+  daysApplied: z.number().min(0.5, 'Please select at least a half day.'),
+  inclusiveDates: z.array(z.date()).min(1, 'Please select at least one date.'),
 });
 
 
 type LeaveFormValues = z.infer<typeof leaveFormSchema>;
+
+const DAY_OPTIONS: { value: DayLength; label: string }[] = [
+  { value: 0.5, label: '½ Day' },
+  { value: 1, label: 'Full' },
+];
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+const toKey = (date: Date) => format(date, 'yyyy-MM-dd');
+
+function ClickableCalendar({
+  selection,
+  onToggleDay,
+}: {
+  selection: CalendarSelection;
+  onToggleDay: (date: Date, length: DayLength | null) => void;
+}) {
+  const [viewMonth, setViewMonth] = useState(() => startOfMonth(new Date()));
+
+  const monthStart = startOfMonth(viewMonth);
+  const gridStart = startOfWeek(monthStart, { weekStartsOn: 1 });
+  const days: Date[] = [];
+  for (let i = 0; i < 42; i++) days.push(addDays(gridStart, i));
+
+  const totalDays = Object.values(selection).reduce((sum, v) => sum + v, 0);
+
+  const isPast = (d: Date) => isBefore(d, new Date().setHours(0, 0, 0, 0));
+
+  const cycleLength = (len: DayLength | null): DayLength | null => {
+    const state = len === null ? 0 : DAY_OPTIONS.findIndex(o => o.value === len) + 1;
+    const next = (state + 1) % 3;
+    return next === 0 ? null : DAY_OPTIONS[next - 1].value;
+  };
+
+  const handleCardClick = (d: Date) => {
+    if (isPast(d)) return;
+    const current = selection[toKey(d)] ?? null;
+    const next = cycleLength(current);
+    onToggleDay(d, next);
+  };
+
+  return (
+    <div className="rounded-xl border bg-card">
+      <div className="flex items-center justify-between gap-2 p-3">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 shrink-0"
+          onClick={() => setViewMonth(subMonths(viewMonth, 1))}
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </Button>
+        <div className="min-w-0 flex-1 text-center">
+          <p className="truncate text-base font-semibold">
+            {format(viewMonth, 'MMMM yyyy')}
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 shrink-0"
+          onClick={() => setViewMonth(addMonths(viewMonth, 1))}
+        >
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-7 gap-1 px-3 text-center text-xs font-medium text-muted-foreground">
+        {WEEKDAYS.map((w) => (
+          <div key={w} className="py-1">{w}</div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-7 gap-1 p-3 pt-0">
+        {days.map((d) => {
+          const key = toKey(d);
+          const len = selection[key] ?? null;
+          const past = isPast(d);
+          const inMonth = isSameMonth(d, viewMonth);
+          const today = isToday(d);
+
+          let chip: React.ReactNode = null;
+          if (len !== null) {
+            const option = DAY_OPTIONS.find(o => o.value === len);
+            chip = (
+              <span className={cn(
+                'rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none',
+                len === 0.5 && 'bg-amber-100 text-amber-700',
+                len === 1 && 'bg-emerald-100 text-emerald-700',
+              )}>
+                {option?.label}
+              </span>
+            );
+          }
+
+          return (
+            <button
+              key={key}
+              type="button"
+              disabled={past}
+              onClick={() => handleCardClick(d)}
+              title={
+                past
+                  ? 'Past dates are not available'
+                  : len
+                  ? `${format(d, 'LLL dd')} — ${DAY_OPTIONS.find(o => o.value === len)?.label}`
+                  : 'Tap to add a half day or a full day'
+              }
+              className={cn(
+                'group flex h-14 flex-col items-center justify-center gap-1 rounded-lg border text-sm transition-colors sm:h-16',
+                'border-transparent hover:border-primary/40 hover:bg-muted',
+                len === null && 'border-dashed',
+                len === 0.5 && 'border-amber-300 bg-amber-50 hover:bg-amber-100',
+                len === 1 && 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100',
+                today && 'ring-2 ring-primary/40',
+                !inMonth && 'text-muted-foreground/60',
+                past && 'cursor-not-allowed opacity-40 hover:border-transparent hover:bg-transparent',
+              )}
+            >
+              <span className={cn('font-medium', !inMonth && 'opacity-60')}>
+                {d.getDate()}
+              </span>
+              {chip}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="flex items-center gap-1">
+            <span className="h-3 w-3 rounded-full bg-amber-300" /> Half
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="h-3 w-3 rounded-full bg-emerald-300" /> Full
+          </span>
+        </div>
+        <span className="font-medium text-foreground">
+          {totalDays} day{totalDays === 1 ? '' : 's'} selected
+        </span>
+      </div>
+    </div>
+  );
+}
+
 
 function EmployeeSelector({ onEmployeeSelect }: { onEmployeeSelect: (employee: Employee) => void }) {
   const firestore = useFirestore();
@@ -107,17 +255,17 @@ function EmployeeSelector({ onEmployeeSelect }: { onEmployeeSelect: (employee: E
 
   if (isLoading) {
     return (
-        <Card>
-            <CardHeader>
-                <CardTitle className="text-3xl font-headline">Select Employee</CardTitle>
-            </CardHeader>
-            <CardContent>
-                <div className="space-y-4">
-                    <Skeleton className="h-10 w-full" />
-                    <Skeleton className="h-10 w-full" />
-                </div>
-            </CardContent>
-        </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-3xl font-headline">Select Employee</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-4">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        </CardContent>
+      </Card>
     );
   }
 
@@ -182,19 +330,48 @@ function LeaveForm({ employee, onBack, onFormSubmit }: { employee: Employee, onB
       name: employee?.name || '',
       dateOfFiling: new Date(),
       position: employee?.position || 'Administrative Aide IV',
-      daysApplied: 1,
-      inclusiveDates: undefined,
+      daysApplied: 0,
+      inclusiveDates: [],
     },
   });
 
-  const daysApplied = useWatch({
-    control: form.control,
-    name: 'daysApplied',
-  });
-  
+  const [calendarSelection, setCalendarSelection] = useState<CalendarSelection>({});
+
+  const totalDays = useMemo(
+    () => Object.values(calendarSelection).reduce((sum, v) => sum + v, 0),
+    [calendarSelection]
+  );
+
   useEffect(() => {
-    form.setValue('inclusiveDates', undefined);
-  }, [daysApplied, form]);
+    form.setValue('daysApplied', totalDays);
+  }, [totalDays, form]);
+
+  useEffect(() => {
+    const dates = Object.keys(calendarSelection)
+      .sort()
+      .map((k) => new Date(`${k}T00:00:00`));
+    form.setValue('inclusiveDates', dates);
+  }, [calendarSelection, form]);
+
+  const handleToggleDay = (date: Date, length: DayLength | null) => {
+    setCalendarSelection((prev) => {
+      const next = { ...prev };
+      const key = toKey(date);
+      if (length === null) {
+        delete next[key];
+      } else {
+        next[key] = length;
+      }
+      return next;
+    });
+  };
+
+  const selectedDateRuns = useMemo(() => {
+    const dates = Object.keys(calendarSelection)
+      .sort()
+      .map((k) => new Date(`${k}T00:00:00`));
+    return groupConsecutiveRuns(dates);
+  }, [calendarSelection]);
 
 
   useEffect(() => {
@@ -209,7 +386,7 @@ function LeaveForm({ employee, onBack, onFormSubmit }: { employee: Employee, onB
     try {
         const datePart = format(data.dateOfFiling, 'MMyyyy');
         const counterRef = doc(firestore, 'counters', `CTO-${datePart}`);
-        
+
         let newCount = 1;
         await runTransaction(firestore, async (transaction) => {
             const counterSnap = await transaction.get(counterRef);
@@ -221,76 +398,60 @@ function LeaveForm({ employee, onBack, onFormSubmit }: { employee: Employee, onB
 
         const newLeaveCode = `CTO-${datePart}-${newCount.toString().padStart(5, '0')}`;
 
-        let inclusiveDatesFormatted;
-        if (data.inclusiveDates instanceof Date) {
-            inclusiveDatesFormatted = format(data.inclusiveDates, 'yyyy-MM-dd');
-        } else if (Array.isArray(data.inclusiveDates)) {
-            inclusiveDatesFormatted = data.inclusiveDates.map(date => format(date, 'yyyy-MM-dd'));
-        } else if (data.inclusiveDates && 'from' in data.inclusiveDates) {
-            inclusiveDatesFormatted = {
-                from: format(data.inclusiveDates.from, 'yyyy-MM-dd'),
-                to: data.inclusiveDates.to ? format(data.inclusiveDates.to, 'yyyy-MM-dd') : undefined
-            };
-        }
+        const inclusiveDatesFormatted = data.inclusiveDates.map(date => format(date, 'yyyy-MM-dd'));
 
         const getStartDate = () => {
-            if (typeof inclusiveDatesFormatted === 'string') return inclusiveDatesFormatted;
-            if (Array.isArray(inclusiveDatesFormatted)) return inclusiveDatesFormatted[0];
-            if (typeof inclusiveDatesFormatted === 'object' && inclusiveDatesFormatted?.from) return inclusiveDatesFormatted.from;
+            if (inclusiveDatesFormatted.length > 0) return inclusiveDatesFormatted[0];
             return format(new Date(), 'yyyy-MM-dd');
-        }
-        
+        };
+
         const getEndDate = () => {
-            if (typeof inclusiveDatesFormatted === 'string') return inclusiveDatesFormatted;
-            if (Array.isArray(inclusiveDatesFormatted)) return inclusiveDatesFormatted[inclusiveDatesFormatted.length - 1];
-            if (typeof inclusiveDatesFormatted === 'object') return inclusiveDatesFormatted.to || inclusiveDatesFormatted.from;
+            if (inclusiveDatesFormatted.length > 0) return inclusiveDatesFormatted[inclusiveDatesFormatted.length - 1];
             return getStartDate();
-        }
+        };
 
         const submissionData = {
-            ...data,
-            id: newLeaveCode,
-            leaveCode: newLeaveCode,
-            requestType: 'Leave',
-            submittedDate: format(new Date(), 'yyyy-MM-dd'),
-            startDate: getStartDate(),
-            endDate: getEndDate(),
-            reason: 'N/A',
-            status: 'Pending',
-            userId: 'temp-user-id',
-            dateOfFiling: format(data.dateOfFiling, 'yyyy-MM-dd'),
-            inclusiveDates: inclusiveDatesFormatted,
-            daysApplied: data.daysApplied,
-            leaveType: 'Compensatory Time-off',
+          ...data,
+          id: newLeaveCode,
+          leaveCode: newLeaveCode,
+          requestType: 'Leave',
+          submittedDate: format(new Date(), 'yyyy-MM-dd'),
+          startDate: getStartDate(),
+          endDate: getEndDate(),
+          reason: 'N/A',
+          status: 'Pending',
+          userId: 'temp-user-id',
+          dateOfFiling: format(data.dateOfFiling, 'yyyy-MM-dd'),
+          inclusiveDates: inclusiveDatesFormatted,
+          daysApplied: data.daysApplied,
+          leaveType: 'Compensatory Time-off',
         };
-        
+
         const docRef = doc(firestore, 'to-process-leave', submissionData.id);
         await setDoc(docRef, submissionData);
-        
+
         toast({
-            title: 'Leave Filed Successfully!',
-            description: `Your leave request (${newLeaveCode}) has been submitted.`,
-            action: (
-              <ToastAction altText="View Form" onClick={() => onFormSubmit(newLeaveCode)}>
-                View Form
-              </ToastAction>
-            ),
+          title: 'Leave Filed Successfully!',
+          description: `Your leave request (${newLeaveCode}) has been submitted.`,
+          action: (
+            <ToastAction altText="View Form" onClick={() => onFormSubmit(newLeaveCode)}>
+              View Form
+            </ToastAction>
+          ),
         });
-        
+
         onBack();
-    } catch (error) {
+      } catch (error) {
         console.error("Error submitting leave:", error);
         toast({
-            variant: 'destructive',
-            title: 'Submission Failed',
-            description: 'Could not submit your leave application.',
+          variant: 'destructive',
+          title: 'Submission Failed',
+          description: 'Could not submit your leave application.',
         });
-    } finally {
+      } finally {
         setIsSubmitting(false);
+      }
     }
-  }
-  
-  const selectedDates = form.watch('inclusiveDates');
 
   return (
     <Card>
@@ -403,9 +564,12 @@ function LeaveForm({ employee, onBack, onFormSubmit }: { employee: Employee, onB
                   <FormItem>
                     <FormLabel>No. of Days Applied for</FormLabel>
                     <FormControl>
-                      <Input type="number" {...field} min="0.5" step="0.5" />
+                      <div className="flex h-9 items-center rounded-md border bg-muted px-3">
+                        <span className="font-medium">{field.value ? Number(field.value).toLocaleString() : 0}</span>
+                        <span className="ml-1 text-sm text-muted-foreground">day(s)</span>
+                      </div>
                     </FormControl>
-                    <FormMessage />
+                    <p className="text-xs text-muted-foreground">Auto-calculated from the dates you select below.</p>
                   </FormItem>
                 )}
               />
@@ -416,85 +580,63 @@ function LeaveForm({ employee, onBack, onFormSubmit }: { employee: Employee, onB
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Inclusive Date(s)</FormLabel>
-                  {daysApplied > 1 ? (
-                    <>
-                    <Popover>
-                      <PopoverTrigger asChild>
-                        <Button variant="outline" className="w-full justify-start text-left font-normal">
-                          <CalendarIcon className="mr-2 h-4 w-4" />
-                          <span>{Array.isArray(field.value) && field.value.length > 0 ? `Selected ${field.value.length} dates` : "Select dates"}</span>
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-auto p-0" align="start">
-                        <Calendar
-                          mode="multiple"
-                          selected={Array.isArray(field.value) ? field.value : []}
-                          onSelect={(dates) => field.onChange(dates || [])}
-                          initialFocus
-                          max={Math.floor(Number(daysApplied))}
-                        />
-                      </PopoverContent>
-                    </Popover>
-                    {Array.isArray(selectedDates) && selectedDates.length > 0 && (
-                        <div className="flex flex-wrap gap-2 pt-2">
-                          {selectedDates.map((date) => (
-                            <Badge key={date.toISOString()} variant="secondary" className="flex items-center gap-1">
-                              {format(date, 'MMM d, y')}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const newDates = (selectedDates as Date[]).filter(d => d.getTime() !== date.getTime());
-                                  form.setValue('inclusiveDates', newDates);
-                                }}
-                                className="rounded-full hover:bg-muted-foreground/20 p-0.5"
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
+                  <p className="text-xs text-muted-foreground">
+                    Tap a date to mark it <strong>½ day</strong>, then again for a <strong>full day</strong>.
+                    Tap it a third time to clear. Consecutive days display as a range.
+                  </p>
+                  <div className="mt-3">
+                    <ClickableCalendar
+                      selection={calendarSelection}
+                      onToggleDay={handleToggleDay}
+                    />
+                    {selectedDateRuns.length > 0 && (
+                      <div className="mt-3 space-y-2">
+                        {selectedDateRuns.map((run) => (
+                          <div key={formatConsecutiveRun(run)} className="flex items-center justify-between rounded-md border bg-muted/50 px-3 py-2">
+                            <Badge variant="secondary" className="flex items-center gap-1">
+                              {formatConsecutiveRun(run)}
+                              {run.length > 1 && (
+                                <span className="opacity-60">({run.length} consecutive days)</span>
+                              )}
                             </Badge>
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <Popover>
-                      <PopoverTrigger asChild>
-                        <FormControl>
-                          <Button
-                            variant={'outline'}
-                            className={cn(
-                              'w-full justify-start text-left font-normal',
-                              !field.value && 'text-muted-foreground'
-                            )}
-                          >
-                            <CalendarIcon className="mr-2 h-4 w-4" />
-                            {field.value && field.value instanceof Date ? (
-                                format(field.value, 'LLL dd, y')
-                            ) : (
-                              <span>Pick a date</span>
-                            )}
-                          </Button>
-                        </FormControl>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-auto p-0" align="start">
-                        <Calendar
-                          initialFocus
-                          mode="single"
-                          selected={field.value instanceof Date ? field.value : undefined}
-                          onSelect={field.onChange}
-                        />
-                      </PopoverContent>
-                    </Popover>
-                  )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCalendarSelection((prev) => {
+                                  const next = { ...prev };
+                                  for (const d of run) delete next[toKey(d)];
+                                  return next;
+                                });
+                              }}
+                              className="rounded-full p-0.5 text-muted-foreground hover:bg-muted-foreground/20"
+                              aria-label={`Clear ${formatConsecutiveRun(run)}`}
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-auto px-2 text-xs text-muted-foreground"
+                          onClick={() => setCalendarSelection({})}
+                        >
+                          Clear all
+                        </Button>
+                      </div>
+                    )}
+                  </div>
                   <FormMessage />
                 </FormItem>
               )}
             />
-             <div className="flex gap-4">
-                <Button variant="outline" onClick={onBack} className="w-full" disabled={isSubmitting}>Back</Button>
-                <Button type="submit" className="w-full" disabled={isSubmitting}>
-                  {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                  Submit Application
-                </Button>
+            <div className="flex gap-4">
+              <Button variant="outline" onClick={onBack} className="w-full" disabled={isSubmitting}>Back</Button>
+              <Button type="submit" className="w-full" disabled={isSubmitting}>
+                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Submit Application
+              </Button>
             </div>
           </form>
         </Form>
@@ -502,6 +644,7 @@ function LeaveForm({ employee, onBack, onFormSubmit }: { employee: Employee, onB
     </Card>
   );
 }
+
 
 function Navbar() {
   return (
@@ -531,39 +674,41 @@ function Navbar() {
   );
 }
 
+
 function PrintPreviewModal({ docId, open, onOpenChange }: { docId: string | null, open: boolean, onOpenChange: (open: boolean) => void }) {
-    if (!docId) return null;
+  if (!docId) return null;
 
-    const handlePrint = () => {
-        const printContent = document.getElementById('print-content');
-        if (printContent) {
-            const originalContents = document.body.innerHTML;
-            document.body.innerHTML = printContent.innerHTML;
-            window.print();
-            document.body.innerHTML = originalContents;
-            window.location.reload();
-        }
+  const handlePrint = () => {
+    const printContent = document.getElementById('print-content');
+    if (printContent) {
+      const originalContents = document.body.innerHTML;
+      document.body.innerHTML = printContent.innerHTML;
+      window.print();
+      document.body.innerHTML = originalContents;
+      window.location.reload();
     }
+  };
 
-    return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-4xl h-[90vh]">
-                <DialogHeader>
-                    <DialogTitle>Print Preview: {docId}</DialogTitle>
-                </DialogHeader>
-                <ScrollArea className="h-full">
-                    <div id="print-content">
-                        <LeavePrintForm leaveId={docId} />
-                    </div>
-                </ScrollArea>
-                <DialogFooter>
-                    <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
-                    <Button onClick={handlePrint}><Printer className="mr-2 h-4 w-4"/> Print</Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
-    );
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-4xl h-[90vh]">
+        <DialogHeader>
+          <DialogTitle>Print Preview: {docId}</DialogTitle>
+        </DialogHeader>
+        <ScrollArea className="h-full">
+          <div id="print-content">
+            <LeavePrintForm leaveId={docId} />
+          </div>
+        </ScrollArea>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
+          <Button onClick={handlePrint}><Printer className="mr-2 h-4 w-4"/> Print</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }
+
 
 function LeaveCtoPageContent() {
   const searchParams = useSearchParams();
@@ -586,43 +731,43 @@ function LeaveCtoPageContent() {
   const handleFormSubmit = (id: string) => {
     setPreviewDocId(id);
   };
-  
+
   const handleBack = () => {
-      // If we came from the profile page, go back there. Otherwise, clear selection.
-      if (searchParams.get('employee')) {
-          router.push('/profile');
-      } else {
-          setSelectedEmployee(null);
-      }
-  }
+    if (searchParams.get('employee')) {
+      router.push('/profile');
+    } else {
+      setSelectedEmployee(null);
+    }
+  };
 
   return (
     <div className="relative flex min-h-screen w-full flex-col items-center justify-center p-4 antialiased">
       <Navbar />
-      <main className="w-full max-w-2xl mt-16">
+      <main className="w-full max-w-3xl mt-16">
         {!selectedEmployee ? (
-            <EmployeeSelector onEmployeeSelect={setSelectedEmployee} />
+          <EmployeeSelector onEmployeeSelect={setSelectedEmployee} />
         ) : (
-            <LeaveForm 
-              employee={selectedEmployee} 
-              onBack={handleBack}
-              onFormSubmit={handleFormSubmit} 
-            />
+          <LeaveForm
+            employee={selectedEmployee}
+            onBack={handleBack}
+            onFormSubmit={handleFormSubmit}
+          />
         )}
       </main>
-      <PrintPreviewModal 
+      <PrintPreviewModal
         docId={previewDocId}
         open={!!previewDocId}
         onOpenChange={(isOpen) => { if (!isOpen) setPreviewDocId(null) }}
-    />
+      />
     </div>
   );
 }
 
+
 export default function LeaveCtoPage() {
-    return (
-        <Suspense fallback={<div>Loading...</div>}>
-            <LeaveCtoPageContent />
-        </Suspense>
-    )
+  return (
+    <Suspense fallback={<div>Loading...</div>}>
+      <LeaveCtoPageContent />
+    </Suspense>
+  )
 }
