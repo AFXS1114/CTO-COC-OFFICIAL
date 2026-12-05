@@ -20,6 +20,7 @@
  * - `/filed-wfh/{wfhId}`: Stores Work From Home (WFH) accomplishment reports.
  * - `/app-settings/wan-config`: Stores global system limits for WAN filing.
  * - `/counters/{counterId}`: Stores sequential ID counters.
+ * - `/events/{eventId}`: Stores per-day events shown on the homepage spotlight.
  *
  * Key Security Decisions:
  * - User listing is implicitly denied (no top-level `/users` collection).
@@ -213,6 +214,21 @@ service cloud.firestore {
      */
     match /counters/{counterId} {
       allow read, write: if true;
+    }
+
+    /**
+     * @description Access to per-day events displayed on the homepage
+     * spotlight ("Today's Events" feed).
+     * @path /events/{eventId}
+     * @allow read: public, so the homepage can display events without a
+     * login.
+     * @allow write: public for prototyping (matches the current posture of
+     * /to-process-leave and /app-users); tighten to a signed-in admin check
+     * before going public.
+     */
+    match /events/{eventId} {
+      allow read: if true;
+      allow write: if true;
     }
   }
 }

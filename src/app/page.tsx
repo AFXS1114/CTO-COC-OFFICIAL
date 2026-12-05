@@ -67,6 +67,10 @@ export default function Home() {
       </header>
       <main className="relative z-10 flex w-full flex-1 flex-col items-center gap-8 overflow-y-auto pt-16 pb-4 min-h-0">
         <div className="grid w-full max-w-6xl grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          <div className="w-full md:col-span-2 lg:col-span-3">
+            <TodaySpotlight />
+          </div>
+
           <Link href="/profile" className="group">
             <Card className="group/card relative h-full overflow-hidden border-2 border-transparent transition-all duration-300 ease-out hover:-translate-y-1.5 hover:scale-[1.02] hover:border-primary/40 hover:shadow-2xl hover:shadow-primary/25 before:pointer-events-none before:absolute before:inset-0 before:-translate-x-[150%] before:bg-gradient-to-r before:from-transparent before:via-white/10 before:to-transparent before:transition-transform before:duration-1000 before:ease-out before:group-hover/card:translate-x-[150%]">
               <CardHeader>
@@ -213,10 +217,6 @@ export default function Home() {
               </CardContent>
             </Card>
           </Link>
-
-          <div className="w-full md:col-span-2 lg:col-span-3">
-            <TodaySpotlight />
-          </div>
         </div>
       </main>
       <footer className="relative z-10 w-full text-center text-sm text-slate-300 py-8">

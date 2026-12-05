@@ -30,6 +30,8 @@ interface DayEvent extends DocumentData {
   date: string; // yyyy-MM-dd
   time?: string;
   location?: string;
+  englishName?: string; // for seeded holidays
+  types?: string[]; // ["Public"] etc. — holiday marker from the seed script
 }
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -60,7 +62,6 @@ export default function TodaySpotlight() {
   const todaysEvents = (events ?? [])
     .filter((e) => e.title)
     .sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99'));
-
   // Mini calendar grid
   const monthStart = startOfMonth(viewMonth);
   const gridStart = startOfWeek(monthStart, { weekStartsOn: 0 });
@@ -184,13 +185,23 @@ export default function TodaySpotlight() {
                 >
                   <Badge
                     variant="outline"
-                    className="shrink-0 tabular-nums"
+                    className={cn(
+                      'shrink-0 tabular-nums',
+                      ev.time ? '' : 'border-primary/40 bg-primary/10 text-primary'
+                    )}
                     title={ev.time ? `at ${ev.time}` : undefined}
                   >
-                    {ev.time ? ev.time : '—'}
+                    {ev.time ? ev.time : ev.types?.length ? 'Holiday' : 'All day'}
                   </Badge>
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{ev.title}</p>
+                    <p className="truncate text-sm font-medium">
+                      {ev.title}
+                      {ev.englishName && ev.englishName !== ev.title && (
+                        <span className="font-normal text-muted-foreground">
+                          {' '}· {ev.englishName}
+                        </span>
+                      )}
+                    </p>
                     {ev.location && (
                       <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
                         <MapPin className="h-3 w-3 shrink-0" />
