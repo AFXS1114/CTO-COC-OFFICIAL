@@ -87,6 +87,104 @@ const taskOptions = [
     'Prepare daily Unloading and Berthing slip;',
 ];
 
+// Records are stored in whole hours only. "HH:mm" -> "HH:00" drops the minutes.
+const toWholeHour = (time: string) => `${time.slice(0, 2)}:00`;
+
+// Compute total overtime in whole hours from time ranges. Minutes are ignored
+// (each bound is truncated to its hour) and the 12:00-13:00 lunch window is
+// deducted when a range spans across it. This single helper is used for both
+// the live display and the value written to the DB, so they always match.
+function computeTotalHours(inclusiveTimes: { from: string; to: string }[]): number {
+  let totalMinutes = 0;
+  const today = new Date();
+  today.setSeconds(0);
+  today.setMilliseconds(0);
+
+  const lunchStart = new Date(today);
+  lunchStart.setHours(12, 0, 0, 0);
+  const lunchEnd = new Date(today);
+  lunchEnd.setHours(13, 0, 0, 0);
+
+  inclusiveTimes.forEach(timeRange => {
+    if (timeRange.from && timeRange.to) {
+      // Truncate to whole hour only (drop the minutes part)
+      const startTime = parse(timeRange.from.slice(0, 2), 'HH', new Date());
+      const endTime = parse(timeRange.to.slice(0, 2), 'HH', new Date());
+
+      let rollsOver = false;
+      if (endTime < startTime) {
+        rollsOver = true;
+        endTime.setDate(endTime.getDate() + 1);
+      }
+
+      let duration = (endTime.getTime() - startTime.getTime()) / (1000 * 60);
+
+      const rangeStart = startTime.getTime();
+      const rangeEnd = endTime.getTime();
+      // Straight duty: 8:00 AM to 4:00 PM spans noon but counts as 8 full
+      // hours — the 12nn hour is duty, not a lunch break. All other ranges
+      // that span the 12:00-13:00 window (e.g. 8am-5pm) still deduct lunch.
+      const isStraightDuty =
+        !rollsOver && startTime.getHours() === 8 && endTime.getHours() === 16;
+      if (!isStraightDuty && rangeStart < lunchStart.getTime() && rangeEnd > lunchEnd.getTime()) {
+        duration -= 60;
+      }
+
+      totalMinutes += duration;
+    }
+  });
+  return Math.max(0, totalMinutes / 60);
+}
+
+// 12-hour time picker values: "HH:mm" -> { hour: 1-12 string, meridiem }
+function splitTime(value?: string): { hour: string; meridiem: 'AM' | 'PM' } {
+  if (!value) return { hour: '', meridiem: 'AM' };
+  const h = parseInt(value.split(':')[0] ?? '', 10);
+  if (Number.isNaN(h)) return { hour: '', meridiem: 'AM' };
+  return {
+    hour: String(h % 12 === 0 ? 12 : h % 12),
+    meridiem: h >= 12 ? 'PM' : 'AM',
+  };
+}
+
+// (1-12, AM/PM) -> 24h "HH:00" string. Minutes are always :00.
+function buildWholeHour(hour: string, meridiem: 'AM' | 'PM'): string {
+  const h = parseInt(hour, 10);
+  if (Number.isNaN(h)) return '';
+  const h24 = meridiem === 'PM' ? (h === 12 ? 12 : h + 12) : (h === 12 ? 0 : h);
+  return `${h24.toString().padStart(2, '0')}:00`;
+}
+
+function TimeSelect({ value, onChange }: { value?: string; onChange: (value: string) => void }) {
+  const { hour, meridiem } = splitTime(value);
+  const hourOptions = Array.from({ length: 12 }, (_, i) => String(i + 1));
+  return (
+    <div className="flex items-center gap-2">
+      <Select value={hour || undefined} onValueChange={(h) => onChange(buildWholeHour(h, meridiem))}>
+        <SelectTrigger className="h-9 w-20">
+          <SelectValue placeholder="Hour" />
+        </SelectTrigger>
+        <SelectContent>
+          {hourOptions.map((h) => (
+            <SelectItem key={h} value={h}>
+              {h}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Select value={meridiem || undefined} onValueChange={(m) => onChange(buildWholeHour(hour || '8', m as 'AM' | 'PM'))}>
+        <SelectTrigger className="h-9 w-24">
+          <SelectValue placeholder="AM/PM" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="AM">AM</SelectItem>
+          <SelectItem value="PM">PM</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
 const wanCocFormSchemaBase = z.object({
   wanCode: z.string().optional(),
   name: z.string().min(1, 'Name is required.'),
@@ -239,47 +337,9 @@ function WanCocForm({ employee, onBack, onFormSubmit }: { employee: Employee, on
   });
 
   useEffect(() => {
-    function calculateTotalHours() {
-      let totalMinutes = 0;
-      const today = new Date();
-      today.setSeconds(0);
-      today.setMilliseconds(0);
-
-      const lunchStart = new Date(today);
-      lunchStart.setHours(12, 0, 0, 0);
-
-      const lunchEnd = new Date(today);
-      lunchEnd.setHours(13, 0, 0, 0);
-
-      inclusiveTimes.forEach(timeRange => {
-        if (timeRange.from && timeRange.to) {
-          let startTime = parse(timeRange.from, 'HH:mm', new Date());
-          let endTime = parse(timeRange.to, 'HH:mm', new Date());
-
-          if (endTime < startTime) { 
-            endTime.setDate(endTime.getDate() + 1);
-          }
-
-          let duration = (endTime.getTime() - startTime.getTime()) / (1000 * 60);
-
-          const rangeStart = startTime.getTime();
-          const rangeEnd = endTime.getTime();
-          const lunchStartTime = lunchStart.getTime();
-          const lunchEndTime = lunchEnd.getTime();
-          
-          if (rangeStart < lunchStartTime && rangeEnd > lunchEndTime) {
-            duration -= 60; 
-          }
-          
-          totalMinutes += duration;
-        }
-      });
-      const newTotalHours = Math.max(0, totalMinutes / 60);
-      setTotalHours(newTotalHours);
-      form.setValue('totalHours', newTotalHours);
-    }
-
-    calculateTotalHours();
+    const newTotalHours = computeTotalHours(inclusiveTimes);
+    setTotalHours(newTotalHours);
+    form.setValue('totalHours', newTotalHours);
   }, [inclusiveTimes, form]);
 
 
@@ -306,11 +366,21 @@ function WanCocForm({ employee, onBack, onFormSubmit }: { employee: Employee, on
 
         const newWanCode = `WAN-${datePart}-${newCount.toString().padStart(5, '0')}`;
 
+        // Strictly store whole hours: default any minutes to :00 on the
+        // inclusive time ranges before they are written to the DB.
+        const cleanedTimes = data.inclusiveTimes.map(t => ({
+            from: toWholeHour(t.from || '00:00'),
+            to: toWholeHour(t.to || '00:00'),
+        }));
+        const totalHours = computeTotalHours(cleanedTimes);
+
         const submissionData = {
             ...data,
             id: newWanCode,
             wanCode: newWanCode,
             dateOfWan: format(data.dateOfWan, 'yyyy-MM-dd'),
+            inclusiveTimes: cleanedTimes,
+            totalHours,
             tasks: data.tasks.map(task => ({ value: task.value })),
         };
 
@@ -434,7 +504,7 @@ function WanCocForm({ employee, onBack, onFormSubmit }: { employee: Employee, on
                 <FormLabel>Inclusive Time</FormLabel>
                 <div className="flex items-center gap-2 text-sm font-medium">
                   <Clock className="h-4 w-4 text-muted-foreground" />
-                  <span>Total Hours: {totalHours.toFixed(2)}</span>
+                  <span>Total Hours: {totalHours}</span>
                 </div>
               </div>
               <div className="space-y-4 pt-2">
@@ -446,7 +516,7 @@ function WanCocForm({ employee, onBack, onFormSubmit }: { employee: Employee, on
                       render={({ field }) => (
                           <FormItem className="flex-1">
                           <FormControl>
-                              <Input type="time" {...field} />
+                              <TimeSelect value={field.value} onChange={field.onChange} />
                           </FormControl>
                           <FormMessage />
                           </FormItem>
@@ -459,7 +529,7 @@ function WanCocForm({ employee, onBack, onFormSubmit }: { employee: Employee, on
                       render={({ field }) => (
                           <FormItem className="flex-1">
                           <FormControl>
-                              <Input type="time" {...field} />
+                              <TimeSelect value={field.value} onChange={field.onChange} />
                           </FormControl>
                           <FormMessage />
                           </FormItem>
