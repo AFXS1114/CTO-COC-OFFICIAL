@@ -154,7 +154,7 @@ export default function TodaySpotlight() {
         </div>
 
         {/* ————— Today's events ————— */}
-        <div className="flex flex-col justify-center md:px-6">
+        <div className="flex flex-col justify-start md:px-6">
           <div className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.25em] text-muted-foreground">
             <Sparkles className="h-3.5 w-3.5" />
             Today&apos;s Events
@@ -177,33 +177,33 @@ export default function TodaySpotlight() {
               </p>
             </div>
           ) : (
-            <ul className="space-y-2">
+            <ul className="space-y-2 max-h-[180px] overflow-y-auto pr-1">
               {todaysEvents.map((ev, i) => (
                 <li
                   key={ev.id ?? i}
-                  className="flex items-center gap-3 rounded-lg border bg-muted/40 px-3 py-2"
+                  className="flex items-start gap-3 rounded-lg border bg-muted/40 p-3"
                 >
                   <Badge
                     variant="outline"
                     className={cn(
-                      'shrink-0 tabular-nums',
+                      'shrink-0 tabular-nums mt-0.5',
                       ev.time ? '' : 'border-primary/40 bg-primary/10 text-primary'
                     )}
                     title={ev.time ? `at ${ev.time}` : undefined}
                   >
                     {ev.time ? ev.time : ev.types?.length ? 'Holiday' : 'All day'}
                   </Badge>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium leading-snug whitespace-normal break-words">
                       {ev.title}
                       {ev.englishName && ev.englishName !== ev.title && (
-                        <span className="font-normal text-muted-foreground">
-                          {' '}· {ev.englishName}
+                        <span className="font-normal text-muted-foreground block mt-0.5">
+                          {ev.englishName}
                         </span>
                       )}
                     </p>
                     {ev.location && (
-                      <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
+                      <p className="flex items-center gap-1 mt-1 text-xs text-muted-foreground whitespace-normal break-words">
                         <MapPin className="h-3 w-3 shrink-0" />
                         {ev.location}
                       </p>

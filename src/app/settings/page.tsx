@@ -29,6 +29,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { cn } from '@/lib/utils';
 import { useFirestore, useCollection, useMemoFirebase, useDoc } from '@/firebase';
 import {
   collection,
@@ -89,6 +90,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Separator } from '@/components/ui/separator';
@@ -1180,7 +1182,7 @@ export default function SettingsPage() {
     return (
       <div className="relative flex min-h-screen w-full flex-col items-center justify-center p-4 antialiased">
         <SettingsNavbar />
-        <main className="w-full max-w-4xl mt-16">
+        <main className="w-full max-w-6xl mt-16">
           <Card>
             <CardHeader>
               <CardTitle className="text-3xl font-headline">Settings</CardTitle>
@@ -1190,7 +1192,7 @@ export default function SettingsPage() {
             </CardHeader>
             <CardContent>
               <Tabs defaultValue="employees">
-                <TabsList className="grid w-full grid-cols-3 mb-6">
+                <TabsList className="grid w-full grid-cols-4 mb-6">
                   <TabsTrigger value="employees" className="flex items-center gap-2">
                     <Users className="h-4 w-4" /> Employees
                   </TabsTrigger>
@@ -1199,6 +1201,9 @@ export default function SettingsPage() {
                   </TabsTrigger>
                   <TabsTrigger value="wellness" className="flex items-center gap-2">
                     <HeartPulse className="h-4 w-4" /> Wellness Monitoring
+                  </TabsTrigger>
+                  <TabsTrigger value="data-cleanup" className="flex items-center gap-2">
+                    <Trash2 className="h-4 w-4" /> Data Cleanup
                   </TabsTrigger>
                 </TabsList>
                 <TabsContent value="employees">
@@ -1217,6 +1222,11 @@ export default function SettingsPage() {
                 <TabsContent value="wellness">
                   <div className="mt-6">
                     <WellnessMonitoring />
+                  </div>
+                </TabsContent>
+                <TabsContent value="data-cleanup">
+                  <div className="mt-6">
+                    <BatchDeleteRecords />
                   </div>
                 </TabsContent>
               </Tabs>
@@ -1265,6 +1275,316 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
       </main>
+    </div>
+  );
+}
+
+interface CleanupRecord {
+  docId: string;
+  collection: string;
+  name: string;
+  dateLabel: string;
+  detail: string;
+}
+
+interface CleanupEmployeeGroup {
+  name: string;
+  records: CleanupRecord[];
+}
+
+function formatDateSafe(value?: string): string {
+  if (!value) return '—';
+  const d = new Date(value);
+  return isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function BatchDeleteRecords() {
+  const { toast } = useToast();
+  const firestore = useFirestore();
+  const [deleteType, setDeleteType] = useState<'leave' | 'wan'>('leave');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [dataVersion, setDataVersion] = useState(0);
+
+  const pendingLeaveQuery = useMemoFirebase(
+    () => collection(firestore, 'to-process-leave'),
+    [firestore, dataVersion]
+  );
+  const approvedLeaveQuery = useMemoFirebase(
+    () => collection(firestore, 'processed-cto'),
+    [firestore, dataVersion]
+  );
+  const cancelledLeaveQuery = useMemoFirebase(
+    () => collection(firestore, 'cancelled-cto'),
+    [firestore, dataVersion]
+  );
+  const filedWanQuery = useMemoFirebase(
+    () => collection(firestore, 'filed-wan'),
+    [firestore, dataVersion]
+  );
+  const usedWanQuery = useMemoFirebase(
+    () => collection(firestore, 'used-wan'),
+    [firestore, dataVersion]
+  );
+  const rejectedWanQuery = useMemoFirebase(
+    () => collection(firestore, 'rejected-wan'),
+    [firestore, dataVersion]
+  );
+
+  const { data: pendingLeave, isLoading: isLoadingPending } = useCollection<any>(pendingLeaveQuery);
+  const { data: approvedLeave, isLoading: isLoadingApproved } = useCollection<any>(approvedLeaveQuery);
+  const { data: cancelledLeave, isLoading: isLoadingCancelled } = useCollection<any>(cancelledLeaveQuery);
+  const { data: filedWan, isLoading: isLoadingFiled } = useCollection<any>(filedWanQuery);
+  const { data: usedWan, isLoading: isLoadingUsed } = useCollection<any>(usedWanQuery);
+  const { data: rejectedWan, isLoading: isLoadingRejected } = useCollection<any>(rejectedWanQuery);
+
+  const isLoading =
+    isLoadingPending || isLoadingApproved || isLoadingCancelled ||
+    isLoadingFiled || isLoadingUsed || isLoadingRejected;
+
+  const groups = useMemo((): CleanupEmployeeGroup[] => {
+    const records: CleanupRecord[] = [];
+
+    if (deleteType === 'leave') {
+      const sources: { docs: any[]; collection: string; detail: string }[] = [
+        { docs: pendingLeave ?? [], collection: 'to-process-leave', detail: 'Pending' },
+        { docs: approvedLeave ?? [], collection: 'processed-cto', detail: 'Approved' },
+        { docs: cancelledLeave ?? [], collection: 'cancelled-cto', detail: 'Cancelled' },
+      ];
+      sources.forEach((s) => {
+        s.docs.forEach((r) => {
+          records.push({
+            docId: r.docId,
+            collection: s.collection,
+            name: r.name || 'Unknown',
+            dateLabel: formatDateSafe(r.dateOfFiling || r.startDate),
+            detail: `${s.detail}${r.requestType ? ` · ${r.requestType}` : ''}${r.daysApplied ? ` · ${r.daysApplied}d` : ''}`,
+          });
+        });
+      });
+    } else {
+      const sources: { docs: any[]; collection: string; detail: string }[] = [
+        { docs: filedWan ?? [], collection: 'filed-wan', detail: 'Filed' },
+        { docs: usedWan ?? [], collection: 'used-wan', detail: 'Used' },
+        { docs: rejectedWan ?? [], collection: 'rejected-wan', detail: 'Rejected' },
+      ];
+      sources.forEach((s) => {
+        s.docs.forEach((r) => {
+          records.push({
+            docId: r.docId,
+            collection: s.collection,
+            name: r.name || 'Unknown',
+            dateLabel: formatDateSafe(r.dateOfWan),
+            detail: `${s.detail}${r.totalHours ? ` · ${r.totalHours}h` : ''}`,
+          });
+        });
+      });
+    }
+
+    const byEmployee = new Map<string, CleanupRecord[]>();
+    records.forEach((r) => {
+      const key = r.name;
+      if (!byEmployee.has(key)) byEmployee.set(key, []);
+      byEmployee.get(key)!.push(r);
+    });
+
+    return Array.from(byEmployee.entries())
+      .map(([name, recs]) => ({ name, records: recs }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [deleteType, pendingLeave, approvedLeave, cancelledLeave, filedWan, usedWan, rejectedWan]);
+
+  const totalRecords = groups.reduce((n, g) => n + g.records.length, 0);
+
+  const toggleRecord = (key: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const toggleEmployee = (group: CleanupEmployeeGroup) => {
+    const keys = group.records.map((r) => `${r.collection}/${r.docId}`);
+    const allChecked = keys.length > 0 && keys.every((k) => selected.has(k));
+    setSelected((prev) => {
+      const next = new Set(prev);
+      keys.forEach((k) => {
+        if (allChecked) next.delete(k);
+        else next.add(k);
+      });
+      return next;
+    });
+  };
+
+  const isEmployeeAllSelected = (group: CleanupEmployeeGroup) =>
+    group.records.length > 0 && group.records.every((r) => selected.has(`${r.collection}/${r.docId}`));
+
+  const handleConfirmDelete = async () => {
+    if (!firestore || selected.size === 0) return;
+    setIsDeleting(true);
+    try {
+      const batch = writeBatch(firestore);
+      let count = 0;
+      selected.forEach((key) => {
+        const sep = key.indexOf('/');
+        const col = key.slice(0, sep);
+        const docId = key.slice(sep + 1);
+        batch.delete(doc(firestore, col, docId));
+        count++;
+      });
+      await batch.commit();
+      toast({
+        title: 'Records Deleted',
+        description: `${count} ${deleteType === 'leave' ? 'leave' : 'WAN/COC'} record${count === 1 ? '' : 's'} permanently deleted.`,
+      });
+      setSelected(new Set());
+      setDataVersion((v) => v + 1);
+    } catch (error) {
+      console.error('Error deleting records:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Delete Failed',
+        description: 'Some records could not be deleted. Please try again.',
+      });
+    } finally {
+      setIsDeleting(false);
+      setConfirmOpen(false);
+    }
+  };
+
+  if (isLoading) return <Skeleton className="h-64 w-full" />;
+
+  const renderGroups = () =>
+    totalRecords === 0 ? (
+      <div className="rounded-md border p-8 text-center text-sm text-muted-foreground">
+        No {deleteType === 'leave' ? 'leave' : 'WAN/COC'} records found. Nothing to delete.
+      </div>
+    ) : (
+      <div className="space-y-4">
+        {groups.map((group) => (
+          <div key={group.name} className="rounded-md border overflow-hidden">
+            <div className="flex items-center gap-3 p-3 bg-muted/40">
+              <Checkbox
+                id={`all-${deleteType}-${group.name}`}
+                checked={isEmployeeAllSelected(group)}
+                onCheckedChange={() => toggleEmployee(group)}
+                aria-label={`Select all records for ${group.name}`}
+              />
+              <label
+                htmlFor={`all-${deleteType}-${group.name}`}
+                className="font-semibold text-sm cursor-pointer flex-1 select-none"
+              >
+                {group.name}
+              </label>
+              <Badge variant="secondary">{group.records.length}</Badge>
+            </div>
+            <div className="divide-y">
+              {group.records.map((r) => {
+                const key = `${r.collection}/${r.docId}`;
+                return (
+                  <div
+                    key={key}
+                    className={cn(
+                      'flex items-center gap-3 px-3 py-2 transition-colors',
+                      selected.has(key) && 'bg-destructive/5'
+                    )}
+                  >
+                    <Checkbox
+                      id={key}
+                      checked={selected.has(key)}
+                      onCheckedChange={() => toggleRecord(key)}
+                      aria-label={`Delete ${r.name} ${deleteType} record`}
+                    />
+                    <label
+                      htmlFor={key}
+                      className="text-sm cursor-pointer select-none flex-1"
+                    >
+                      {r.detail}
+                    </label>
+                    <span className="text-xs text-muted-foreground whitespace-nowrap">{r.dateLabel}</span>
+                    <Badge variant="outline" className="text-xs">{r.collection.replace(/-/g, ' ')}</Badge>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+
+  return (
+    <div className="space-y-6">
+      <div className="space-y-1">
+        <h3 className="text-xl font-semibold tracking-tight font-headline flex items-center gap-2">
+          <Trash2 className="h-5 w-5 text-destructive" />
+          Batch Delete Records
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          Select leave or WAN/COC records per employee to permanently remove them — useful for a clean start to the new year.
+        </p>
+      </div>
+
+      <Tabs
+        defaultValue="leave"
+        onValueChange={(v) => {
+          setDeleteType(v as 'leave' | 'wan');
+          setSelected(new Set());
+        }}
+      >
+        <TabsList>
+          <TabsTrigger value="leave">Leave Records</TabsTrigger>
+          <TabsTrigger value="wan">WAN/COC Records</TabsTrigger>
+        </TabsList>
+        <TabsContent value="leave" className="pt-4">
+          {renderGroups()}
+        </TabsContent>
+        <TabsContent value="wan" className="pt-4">
+          {renderGroups()}
+        </TabsContent>
+      </Tabs>
+
+      <div className="flex items-center justify-between gap-4">
+        <span className="text-sm text-muted-foreground">
+          {selected.size} of {totalRecords} records selected
+        </span>
+        <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+          <AlertDialogTrigger asChild>
+            <Button
+              variant="destructive"
+              disabled={selected.size === 0 || isDeleting}
+              onClick={() => setConfirmOpen(true)}
+            >
+              {isDeleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
+              Delete {selected.size} {deleteType === 'leave' ? 'Leave' : 'WAN/COC'} Record{selected.size === 1 ? '' : 's'}
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-destructive" />
+                Permanently delete {selected.size} records?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                The selected {deleteType === 'leave' ? 'leave' : 'WAN/COC'} records will be permanently
+                removed from the system. This cannot be undone. Export any reports you need first.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={handleConfirmDelete}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                disabled={isDeleting}
+              >
+                {isDeleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                Yes, Delete
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
     </div>
   );
 }

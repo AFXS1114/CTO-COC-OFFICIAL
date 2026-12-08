@@ -51,7 +51,6 @@ import {
   subMonths,
   isSameMonth,
   isToday,
-  isBefore,
 } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
 import { Badge } from '@/components/ui/badge';
@@ -119,8 +118,6 @@ function ClickableCalendar({
 
   const totalDays = Object.values(selection).reduce((sum, v) => sum + v, 0);
 
-  const isPast = (d: Date) => isBefore(d, new Date().setHours(0, 0, 0, 0));
-
   const cycleLength = (len: DayLength | null): DayLength | null => {
     const state = len === null ? 0 : DAY_OPTIONS.findIndex(o => o.value === len) + 1;
     const next = (state + 1) % 3;
@@ -128,7 +125,6 @@ function ClickableCalendar({
   };
 
   const handleCardClick = (d: Date) => {
-    if (isPast(d)) return;
     const current = selection[toKey(d)] ?? null;
     const next = cycleLength(current);
     onToggleDay(d, next);
@@ -172,7 +168,6 @@ function ClickableCalendar({
         {days.map((d) => {
           const key = toKey(d);
           const len = selection[key] ?? null;
-          const past = isPast(d);
           const inMonth = isSameMonth(d, viewMonth);
           const today = isToday(d);
 
@@ -194,12 +189,9 @@ function ClickableCalendar({
             <button
               key={key}
               type="button"
-              disabled={past}
               onClick={() => handleCardClick(d)}
               title={
-                past
-                  ? 'Past dates are not available'
-                  : len
+                len
                   ? `${format(d, 'LLL dd')} — ${DAY_OPTIONS.find(o => o.value === len)?.label}`
                   : 'Tap to add a half day or a full day'
               }
@@ -211,7 +203,6 @@ function ClickableCalendar({
                 len === 1 && 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100',
                 today && 'ring-2 ring-primary/40',
                 !inMonth && 'text-muted-foreground/60',
-                past && 'cursor-not-allowed opacity-40 hover:border-transparent hover:bg-transparent',
               )}
             >
               <span className={cn('font-medium', !inMonth && 'opacity-60')}>
