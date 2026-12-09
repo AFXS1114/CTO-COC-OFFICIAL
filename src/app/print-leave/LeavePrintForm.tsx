@@ -19,6 +19,7 @@ interface LeaveRequest extends DocumentData {
     inclusiveDates: { from: string; to?: string } | string[] | string;
     leaveType?: string;
     attachedWanCodes?: string[];
+    noAttachedWan?: boolean;
     status?: string;
 }
 
@@ -260,6 +261,9 @@ export default function LeavePrintForm({ leaveId }: { leaveId: string }) {
                              <p style={{marginTop: '5px', fontSize: '11px'}}>As of: <strong style={{textDecoration: 'underline'}}>{format(new Date(), 'MM/dd/yyyy')}</strong></p>
                             {leaveData.attachedWanCodes && leaveData.attachedWanCodes.length > 0 && (
                                 <p style={{fontSize: '11px', marginTop: '2px'}}>Attached WAN: {leaveData.attachedWanCodes.join(', ')}</p>
+                            )}
+                            {leaveData.status === 'Approved' && (!leaveData.attachedWanCodes || leaveData.attachedWanCodes.length === 0) && (
+                                <p style={{fontSize: '11px', marginTop: '2px'}}>No attached WAN</p>
                             )}
                             <table style={{width: '100%', textAlign: 'center', marginTop: '6px', borderCollapse: 'collapse', fontSize: '10px'}}>
                                 <thead>

@@ -81,6 +81,7 @@ interface LeaveRequest extends DocumentData {
   inclusiveDates: { from: string; to?: string } | string[] | string;
   status?: 'Pending' | 'Approved' | 'Cancelled';
   attachedWanCodes?: string[];
+  noAttachedWan?: boolean;
   remarks?: string;
   totalHours?: number;
   startDate: string;
@@ -246,34 +247,45 @@ function AttachWansDialog({ request, onOpenChange, open }: { request: LeaveReque
             return;
         }
 
+        await performApproval(selectedWans, selectedHours);
+    };
+
+    const handleApproveWithoutWan = async () => {
+        await performApproval([], 0);
+    };
+
+    const performApproval = async (wans: WanRequest[], hours: number) => {
+        if (!firestore) return;
+
         setIsApproving(true);
         try {
             const batch = writeBatch(firestore);
 
-            const approvedLeaveData = { 
-                ...request, 
+            const approvedLeaveData = {
+                ...request,
                 status: 'Approved' as const,
-                attachedWanCodes: selectedWans.map(w => w.id),
-                totalHours: selectedHours
+                attachedWanCodes: wans.map(w => w.id),
+                noAttachedWan: wans.length === 0,
+                totalHours: hours
             };
             const newDocRef = doc(firestore, 'processed-cto', request.id);
             batch.set(newDocRef, approvedLeaveData);
-            
-            let leftoverHours = selectedHours - requiredHours;
 
-            for (const wan of selectedWans) {
+            let leftoverHours = hours - requiredHours;
+
+            for (const wan of wans) {
                 const usedWanRef = doc(firestore, 'used-wan', wan.id);
                 batch.set(usedWanRef, { ...wan, status: 'used' });
 
                 const filedWanRef = doc(firestore, 'filed-wan', wan.id);
                 batch.delete(filedWanRef);
             }
-            
+
             if (leftoverHours > 0) {
                 const today = new Date();
                 const datePart = format(today, 'MMyyyy');
                 const counterRef = doc(firestore, 'counters', `WAN-${datePart}`);
-                
+
                 let newCount = 1;
                 await runTransaction(firestore, async (transaction) => {
                     const counterSnap = await transaction.get(counterRef);
@@ -285,8 +297,8 @@ function AttachWansDialog({ request, onOpenChange, open }: { request: LeaveReque
 
                 const newWanCode = `WAN-${datePart}-${newCount.toString().padStart(5, '0')}`;
                 const newWanRef = doc(firestore, 'filed-wan', newWanCode);
-                
-                const originalWan = selectedWans[selectedWans.length - 1]; 
+
+                const originalWan = wans[wans.length - 1];
 
                 const newWanData = {
                     ...originalWan,
@@ -294,7 +306,7 @@ function AttachWansDialog({ request, onOpenChange, open }: { request: LeaveReque
                     dateOfWan: format(today, 'yyyy-MM-dd'),
                     totalHours: leftoverHours,
                     status: 'available',
-                    sourceWanId: selectedWans.map(w => w.id).join(','), 
+                    sourceWanId: wans.map(w => w.id).join(','),
                     remarks: `Created as leftover from leave ${request.id}`,
                     tasks: [{value: `Leftover credit from leave ${request.id}`}],
                     inclusiveTimes: [],
@@ -324,7 +336,7 @@ function AttachWansDialog({ request, onOpenChange, open }: { request: LeaveReque
         } finally {
             setIsApproving(false);
         }
-    }
+    };
 
 
     return (
@@ -351,12 +363,22 @@ function AttachWansDialog({ request, onOpenChange, open }: { request: LeaveReque
                             <p className="text-2xl font-bold text-right">{selectedHours.toFixed(2)}</p>
                         </div>
                     </div>
-                     {selectedHours > requiredHours && (
+                    {selectedHours > requiredHours && (
                         <div className="text-sm text-amber-600 bg-amber-50 p-2 rounded-md border border-amber-200">
                            A new WAN credit of <strong>{(selectedHours - requiredHours).toFixed(2)} hours</strong> will be generated and returned to the employee.
                         </div>
                     )}
-                    
+
+                    <Button
+                        variant="outline"
+                        className="w-full justify-start"
+                        onClick={handleApproveWithoutWan}
+                        disabled={isApproving}
+                    >
+                        <FileText className="mr-2 h-4 w-4" />
+                        Approve without WAN ("No attached WAN")
+                    </Button>
+
                     <p className="font-medium">Eligible WANs for {request.name}</p>
                     <ScrollArea className="h-64 border rounded-md">
                         {isLoading ? <Skeleton className="h-full w-full" /> : 
@@ -868,7 +890,7 @@ function ProcessedRecords({ approvedRequests, cancelledRequests, isLoading, onPr
                                     <TableCell>{request.name}</TableCell>
                                     <TableCell>{formatDateSafe(request.dateOfFiling, 'MMM dd, yyyy')}</TableCell>
                                     <TableCell className="font-mono text-[10px] max-w-[200px] truncate">
-                                        {request.requestType === 'Wellness' ? 'N/A' : (request.attachedWanCodes?.join(', ') || 'N/A')}
+                                        {request.requestType === 'Wellness' ? 'N/A' : (request.attachedWanCodes?.length ? request.attachedWanCodes.join(', ') : (request.noAttachedWan ? 'No attached WAN' : 'N/A'))}
                                     </TableCell>
                                     <TableCell className="text-right">
                                         <Button variant="ghost" size="icon" className="text-blue-600 hover:text-blue-700" onClick={() => onPrint(request.id)}>
