@@ -112,7 +112,7 @@ function ClickableCalendar({
   const [viewMonth, setViewMonth] = useState(() => startOfMonth(new Date()));
 
   const monthStart = startOfMonth(viewMonth);
-  const gridStart = startOfWeek(monthStart, { weekStartsOn: 1 });
+  const gridStart = startOfWeek(monthStart, { weekStartsOn: 0 });
   const days: Date[] = [];
   for (let i = 0; i < 42; i++) days.push(addDays(gridStart, i));
 
